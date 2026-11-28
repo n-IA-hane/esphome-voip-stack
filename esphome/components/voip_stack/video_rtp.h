@@ -141,6 +141,7 @@ class VideoRtpSession {
     return this->dropped_access_units_.load(std::memory_order_acquire);
   }
 #ifdef USE_ESPHOME_VOIP_STACK_VIDEO_HOSTED_AUDIO_PACING
+  void set_audio_send_enabled(bool enabled);
   void notify_audio_packet_sent();
 #endif
 
@@ -171,6 +172,7 @@ class VideoRtpSession {
   bool send_rtp_packet_(uint8_t *packet, size_t size, bool marker, uint32_t timestamp);
 #ifdef USE_ESPHOME_VOIP_STACK_VIDEO_HOSTED_AUDIO_PACING
   bool wait_for_audio_pacing_();
+  void reset_audio_pacing_state_();
   void reset_audio_pacing_burst_();
 #endif
   bool handle_rtp_packet_(const uint8_t *packet, size_t size);
@@ -286,7 +288,8 @@ class VideoRtpSession {
 #ifdef USE_ESPHOME_VOIP_STACK_VIDEO_HOSTED_AUDIO_PACING
   SemaphoreHandle_t audio_pacing_{nullptr};
   StaticSemaphore_t audio_pacing_storage_{};
-  std::atomic<bool> audio_pacing_started_{false};
+  enum class AudioPacingState : uint8_t { DISABLED, BEFORE_FIRST_PACKET, ACTIVE };
+  std::atomic<AudioPacingState> audio_pacing_state_{AudioPacingState::BEFORE_FIRST_PACKET};
 #ifdef USE_ESPHOME_VOIP_STACK_VIDEO_JPEG
   std::atomic<uint8_t> audio_pacing_burst_remaining_{0};
 #endif

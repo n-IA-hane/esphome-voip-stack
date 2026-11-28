@@ -588,7 +588,7 @@ bool VideoRtpSession::start(bool activate) {
   this->last_tx_rtp_ms_.store(0, std::memory_order_release);
   this->dropped_access_units_.store(0, std::memory_order_release);
 #ifdef USE_ESPHOME_VOIP_STACK_VIDEO_HOSTED_AUDIO_PACING
-  this->audio_pacing_started_.store(false, std::memory_order_release);
+  this->reset_audio_pacing_state_();
   this->reset_audio_pacing_burst_();
   xSemaphoreTake(this->audio_pacing_, 0);
 #endif
@@ -742,7 +742,7 @@ bool VideoRtpSession::request_media_direction(bool send_enabled,
       this->receive_enabled_.load(std::memory_order_acquire);
 #ifdef USE_ESPHOME_VOIP_STACK_VIDEO_HOSTED_AUDIO_PACING
   if (send_enabled != send_was_enabled) {
-    this->audio_pacing_started_.store(false, std::memory_order_release);
+    this->reset_audio_pacing_state_();
     this->reset_audio_pacing_burst_();
     if (this->audio_pacing_ != nullptr)
       xSemaphoreTake(this->audio_pacing_, 0);
@@ -850,7 +850,7 @@ void VideoRtpSession::request_stop() {
   this->receive_enabled_.store(false, std::memory_order_release);
   this->sender_running_.store(false, std::memory_order_release);
 #ifdef USE_ESPHOME_VOIP_STACK_VIDEO_HOSTED_AUDIO_PACING
-  this->audio_pacing_started_.store(false, std::memory_order_release);
+  this->reset_audio_pacing_state_();
   this->reset_audio_pacing_burst_();
   if (this->audio_pacing_ != nullptr)
     xSemaphoreTake(this->audio_pacing_, 0);
@@ -991,6 +991,29 @@ void VideoRtpSession::source_callback_(void *ctx,
 }
 
 #ifdef USE_ESPHOME_VOIP_STACK_VIDEO_HOSTED_AUDIO_PACING
+void VideoRtpSession::set_audio_send_enabled(bool enabled) {
+  if (enabled) {
+    auto disabled = AudioPacingState::DISABLED;
+    this->audio_pacing_state_.compare_exchange_strong(
+        disabled, AudioPacingState::BEFORE_FIRST_PACKET,
+        std::memory_order_acq_rel, std::memory_order_acquire);
+    return;
+  }
+  // Publish the committed direction before waking a sender that may already
+  // be waiting. A concurrent audio completion cannot rearm disabled pacing.
+  this->audio_pacing_state_.store(AudioPacingState::DISABLED,
+                                  std::memory_order_release);
+  this->reset_audio_pacing_burst_();
+  if (this->audio_pacing_ != nullptr) xSemaphoreGive(this->audio_pacing_);
+}
+
+void VideoRtpSession::reset_audio_pacing_state_() {
+  auto active = AudioPacingState::ACTIVE;
+  this->audio_pacing_state_.compare_exchange_strong(
+      active, AudioPacingState::BEFORE_FIRST_PACKET,
+      std::memory_order_acq_rel, std::memory_order_acquire);
+}
+
 void VideoRtpSession::notify_audio_packet_sent() {
   if (!this->running_.load(std::memory_order_acquire) ||
       !this->sender_running_.load(std::memory_order_acquire) ||
@@ -998,7 +1021,13 @@ void VideoRtpSession::notify_audio_packet_sent() {
       this->audio_pacing_ == nullptr) {
     return;
   }
-  this->audio_pacing_started_.store(true, std::memory_order_release);
+  auto before_first_packet = AudioPacingState::BEFORE_FIRST_PACKET;
+  if (!this->audio_pacing_state_.compare_exchange_strong(
+          before_first_packet, AudioPacingState::ACTIVE,
+          std::memory_order_acq_rel, std::memory_order_acquire) &&
+      before_first_packet == AudioPacingState::DISABLED) {
+    return;
+  }
   // A binary semaphore is intentional: completed audio packets collapse into
   // one event while video is busy. The sender expands that event into one
   // bounded local burst, so no unbounded credit backlog can accumulate.
@@ -1027,13 +1056,15 @@ bool VideoRtpSession::wait_for_audio_pacing_() {
   }
 #endif
 
-  // Before the first successful microphone RTP send there is no competing
-  // uplink flow to protect. Let the lower-priority video worker send complete
+  // While audio TX is disabled, or before its first successful RTP send,
+  // there is no competing uplink flow to protect. Let the lower-priority
+  // video worker send complete
   // startup media without a timer. Once audio starts, every H.264 access unit
   // (or bounded JPEG packet burst) consumes one collapsed audio completion.
   // This follows Espressif's audio-first media loop while never splitting an
   // H.264 dependency unit across an artificial pacing wait.
-  if (!this->audio_pacing_started_.load(std::memory_order_acquire)) {
+  if (this->audio_pacing_state_.load(std::memory_order_acquire) !=
+      AudioPacingState::ACTIVE) {
 #ifdef USE_ESPHOME_VOIP_STACK_VIDEO_JPEG
     this->audio_pacing_burst_remaining_.store(
         kVideoPacketsPerAudioCredit - 1, std::memory_order_release);
@@ -1048,7 +1079,7 @@ bool VideoRtpSession::wait_for_audio_pacing_() {
   this->tx_audio_pacing_credit_waits_++;
 #endif
   // No periodic timer or polling: the next successful audio RTP enqueue or
-  // request_stop() wakes the video sender.
+  // a committed audio TX disable or request_stop() wakes the video sender.
   const BaseType_t acquired =
       xSemaphoreTake(this->audio_pacing_, portMAX_DELAY);
 #ifdef USE_ESPHOME_VOIP_STACK_VIDEO_DEBUG

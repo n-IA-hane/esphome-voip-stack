@@ -29,6 +29,10 @@ void SipTransport::commit_audio_config_(const AudioFormat &tx, const AudioFormat
   this->negotiated_rx_payloads_ = rx_payloads != nullptr ? *rx_payloads : RtpAudioPayloads{};
   if (rx_payloads == nullptr && rx.is_valid()) this->negotiated_rx_payloads_.add(rx_payload_type, rx);
   portEXIT_CRITICAL(&this->media_config_lock_);
+#ifdef USE_ESPHOME_VOIP_STACK_VIDEO_HOSTED_AUDIO_PACING
+  if (this->video_session_ != nullptr)
+    this->video_session_->set_audio_send_enabled(send && tx.is_valid());
+#endif
 }
 
 SipTransport::NegotiatedMedia SipTransport::negotiated_media_() const {

@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = Path(os.environ.get("TRANSPORT_LIFECYCLE_SOURCE", ROOT / "esphome/components/voip_stack"))
 
 
-def build_transport_owner(tmp_path_factory, fixture="transport_owner_lifecycle.cpp", video=False, registration=False, opus=False, speaker=False, dtmf=False, g722=False):
+def build_transport_owner(tmp_path_factory, fixture="transport_owner_lifecycle.cpp", video=False, registration=False, opus=False, speaker=False, dtmf=False, g722=False, hosted_audio_pacing=False):
     tmp_path = tmp_path_factory.mktemp("transport-lifecycle")
     sdk = (ROOT / "tests/fixtures/video_host_sdk.h").read_text()
     sdk = sdk.replace("struct HostTask { std::thread thread; };", """
@@ -122,6 +122,7 @@ inline BaseType_t xQueueReceive(QueueHandle_t queue,void *value,unsigned){std::l
         "g++", "-std=c++20" if speaker else "-std=c++17", "-O0" if video else "-O1", "-g1" if video else "-g", "-pthread", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
         "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-pie", "-no-pie", "-DUSE_ESP32",
         "-DUSE_ESPHOME_VOIP_SIP_TRANSPORT", "-DUSE_ESPHOME_VOIP_STACK_PCM",
+        *(["-DUSE_ESPHOME_VOIP_STACK_VIDEO_HOSTED_AUDIO_PACING"] if hosted_audio_pacing else []),
         *speaker_flags,
         *g722_flags,
         *(["-DUSE_ESPHOME_VOIP_STACK_OPUS"] if opus else []),
