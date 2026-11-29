@@ -27,8 +27,8 @@ def test_incoming_call_video_offer_preserves_audio_and_dtmf(video_owner, tmp_pat
         # captured audio/PT/telephone-event fact in the original HA response.
         body = (tmp_path / 'video_on_answer.sdp').read_bytes().decode()
         rejected = 'm=video 0 RTP/AVP 26\r\n'
-        accepted = ('m=video 40002 RTP/AVP 26\r\nc=IN IP4 192.168.1.200\r\n'
-                    'a=rtcp:40003 IN IP4 192.168.1.200\r\na=rtpmap:26 JPEG/90000\r\n'
+        accepted = ('m=video 42002 RTP/AVP 26\r\nc=IN IP4 198.51.100.20\r\n'
+                    'a=rtcp:42003 IN IP4 198.51.100.20\r\na=rtpmap:26 JPEG/90000\r\n'
                     'a=framerate:10\r\na=recvonly\r\n')
         assert rejected in body
         body = body.replace(rejected, accepted)

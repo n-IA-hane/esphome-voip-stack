@@ -359,10 +359,10 @@ int main(int argc,char**argv){
  t.offer_tx_formats_.formats[0]=t.offer_rx_formats_.formats[0]=pcm;
  t.video_rx_.encoding="JPEG";t.video_rx_.payload_type=26;t.video_rx_.width=320;t.video_rx_.height=240;t.video_rx_.max_fps=10;
  t.remote_ip_v4_=INADDR_LOOPBACK;
- const std::string initial="v=0\r\nc=IN IP4 192.168.1.200\r\nm=audio 50000 RTP/AVP 96\r\n"
+ const std::string initial="v=0\r\nc=IN IP4 198.51.100.20\r\nm=audio 50000 RTP/AVP 96\r\n"
   "a=rtpmap:96 L16/16000/1\r\na=ptime:10\r\na=sendrecv\r\n"
-  "m=video 40040 RTP/AVP 26\r\na=rtpmap:26 JPEG/90000\r\na=rtcp:40041\r\na=sendonly\r\n";
- assert(t.learn_remote_rtp_from_sdp_(initial,0xc0a801c8));
+  "m=video 42040 RTP/AVP 26\r\na=rtpmap:26 JPEG/90000\r\na=rtcp:42041\r\na=sendonly\r\n";
+ assert(t.learn_remote_rtp_from_sdp_(initial,0xc6336414));
  t.local_offered_rx_payloads_=t.accepted;t.local_offered_tx_formats_=t.offer_tx_formats_;
  assert(t.video_negotiated_&&t.video_receive_enabled_&&!t.video_send_enabled_);
  t.child.receive=true;
@@ -377,12 +377,12 @@ int main(int argc,char**argv){
  if(ordinary)proposal.replace(proposal.find("a=sendonly"),10,"a=inactive");
  else if(local_answer)proposal.replace(proposal.find("a=sendrecv"),10,"a=inactive");
  else if(audio_only)proposal.insert(proposal.find("a=rtpmap:96"),"c=IN IP4 0.0.0.0\r\n");
- else proposal.replace(proposal.find("c=IN IP4 192.168.1.200"),std::string("c=IN IP4 192.168.1.200").size(),"c=IN IP4 0.0.0.0");
- if(override_video)proposal.insert(proposal.find("a=rtpmap:26"),"c=IN IP4 192.168.1.200\r\n");
+ else proposal.replace(proposal.find("c=IN IP4 198.51.100.20"),std::string("c=IN IP4 198.51.100.20").size(),"c=IN IP4 0.0.0.0");
+ if(override_video)proposal.insert(proposal.find("a=rtpmap:26"),"c=IN IP4 198.51.100.20\r\n");
  if(reject)proposal.replace(proposal.find("L16/16000"),9,"L16/48000");
- auto invite=[&](const std::string&body,unsigned cseq){return "INVITE sip:esp@192.168.1.192 SIP/2.0\r\n"
-  "From: <sip:peer@192.168.1.200>;tag=remote\r\nTo: <sip:esp@192.168.1.192>;tag=local\r\n"
-  "CSeq: "+std::to_string(cseq)+" INVITE\r\nVia: SIP/2.0/UDP 192.168.1.200;branch=z9hG4bK-zero"+std::to_string(cseq)+"\r\n"
+ auto invite=[&](const std::string&body,unsigned cseq){return "INVITE sip:esp@198.51.100.21 SIP/2.0\r\n"
+  "From: <sip:peer@198.51.100.20>;tag=remote\r\nTo: <sip:esp@198.51.100.21>;tag=local\r\n"
+  "CSeq: "+std::to_string(cseq)+" INVITE\r\nVia: SIP/2.0/UDP 198.51.100.20;branch=z9hG4bK-zero"+std::to_string(cseq)+"\r\n"
   "Content-Type: application/sdp\r\nContent-Length: "+std::to_string(body.size())+"\r\n\r\n"+body;};
  const int client=socket(AF_INET,SOCK_DGRAM,0);t.signaling_socket=socket(AF_INET,SOCK_DGRAM,0);
  assert(client>=0&&t.signaling_socket>=0);
@@ -409,7 +409,7 @@ int main(int argc,char**argv){
  std::cerr<<"session-zero status="<<t.status<<" reason="<<t.reason<<" receive="<<t.video_receive_enabled_<<" child="<<t.child.receive<<"\n";
  assert(t.tx==old_tx&&t.rx==old_rx&&t.accepted==old_payloads&&t.media_active_);
  assert(t.remote_rtp_ip_v4_==old_audio_ip&&t.remote_video_ip_v4_==old_video_ip);
- assert(t.child.running&&t.child.port==40040&&t.child.rtcp_port==40041);
+ assert(t.child.running&&t.child.port==42040&&t.child.rtcp_port==42041);
  if(reject||fail){
   assert((reject?(result&&t.status==488):(!result&&t.status==200)));
   assert(t.audio_receive_enabled_&&t.audio_send_enabled_&&t.video_receive_enabled_&&t.child.receive);
@@ -425,13 +425,13 @@ int main(int argc,char**argv){
   assert(video_answer.find(video_expected?"a=recvonly\r\n":"a=inactive\r\n")!=std::string::npos);
   if(local_answer){
    bool sending=true;
-   assert(t.apply_video_direction_answer_(proposal,0xc0a801c8,&sending)&&!sending);
+   assert(t.apply_video_direction_answer_(proposal,0xc6336414,&sending)&&!sending);
    assert(!t.audio_send_enabled_&&!t.audio_receive_enabled_&&t.child.receive&&t.child.rtcp_send);
   }
   assert(exchange(initial,3)&&t.status==200);
   assert(t.audio_send_enabled_&&t.audio_receive_enabled_&&t.video_receive_enabled_&&t.child.receive);
   assert(t.child.rtcp_send);
-  assert(t.remote_dialog_cseq_==3&&t.remote_video_rtp_port_==40040&&t.remote_video_rtcp_port_==40041);
+  assert(t.remote_dialog_cseq_==3&&t.remote_video_rtp_port_==42040&&t.remote_video_rtcp_port_==42041);
  }
  close(t.signaling_socket);close(client);
 }

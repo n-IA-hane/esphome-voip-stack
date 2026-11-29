@@ -126,7 +126,7 @@ int main(int argc,char **argv){
     std::string body((std::istreambuf_iterator<char>(input)),{});assert(body.rfind("v=0\r\n",0)==0);
     // Only network endpoints change; every codec, PT, timing and direction
     // attribute remains from the independent physical-device capture.
-    for(auto at=body.find("192.168.1.200");at!=body.npos;at=body.find("192.168.1.200"))body.replace(at,13,"127.0.0.1");
+    for(auto at=body.find("198.51.100.20");at!=body.npos;at=body.find("198.51.100.20"))body.replace(at,13,"127.0.0.1");
     port_in(body,"audio",audio.port());
     if(body.find("m=video ")!=body.npos){port_in(body,"video",video.port());const auto rtcp=body.find("a=rtcp:");assert(rtcp!=body.npos);const auto end=body.find("\r\n",rtcp);body.replace(rtcp,end-rtcp,"a=rtcp:"+std::to_string(video.port()+1));}
     return body;

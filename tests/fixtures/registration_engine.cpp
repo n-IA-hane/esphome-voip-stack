@@ -181,26 +181,26 @@ int main(int argc, char** argv) {
   assert(c.valid());
   if (scenario == "retirement-positive") {
     assert(!tcp);
-    // Frozen live frames 566..572: the registrar keeps the old URI positive.
-    constexpr uint32_t vip = 0x0afffffe;
-    c.id = "fusion"; c.username = "418";
-    c.registrar = "fusionpbx.tecnodata.net"; c.port = 5060;
-    h.hooks.resolve = [](void*, size_t, const std::string&) { return uint32_t{0x0afffffe}; };
-    h.hooks.local_ip = [](void*, uint32_t) { return std::string("172.16.199.63"); };
+    // Anonymized capture frames 566..572: the registrar keeps the old URI positive.
+    constexpr uint32_t vip = 0xcb00710a;
+    c.id = "fixture-office"; c.username = "901";
+    c.registrar = "registrar.example.org"; c.port = 5060;
+    h.hooks.resolve = [](void*, size_t, const std::string&) { return uint32_t{0xcb00710a}; };
+    h.hooks.local_ip = [](void*, uint32_t) { return std::string("192.0.2.63"); };
     h.hooks.send = [](void* ctx, size_t index, std::string_view message, uint32_t ip, uint16_t port, bool stream) {
-      assert(index == 0 && ip == 0x0afffffe && port == 5060 && !stream);
+      assert(index == 0 && ip == 0xcb00710a && port == 5060 && !stream);
       auto& peer = static_cast<Harness*>(ctx)->first;
       return send(peer.esp, message.data(), message.size(), 0) == static_cast<ssize_t>(message.size());
     };
     h.manager.set_hooks(h.hooks);
-    const std::string old_uri = "sip:esphome-fusion@172.16.199.63:5060;transport=udp";
-    const std::string new_uri = "sip:esphome-fusion@172.16.199.1:5060;transport=udp";
-    const std::string zoiper = "<sip:418@172.16.199.1:47941;transport=TCP>;expires=31";
+    const std::string old_uri = "sip:esphome-fixture-office@192.0.2.63:5060;transport=udp";
+    const std::string new_uri = "sip:esphome-fixture-office@192.0.2.1:5060;transport=udp";
+    const std::string zoiper = "<sip:901@192.0.2.1:49161;transport=TCP>;expires=31";
     const auto feed = [&](const std::string& request, unsigned status, const std::string& extra, uint32_t now) {
       auto message = response(request, status, extra);
       const auto at = message.find(";rport");
       assert(at != std::string::npos);
-      message.replace(at, 6, ";received=172.16.199.1;rport=5060");
+      message.replace(at, 6, ";received=192.0.2.1;rport=5060");
       assert(h.manager.handle_response(message, vip, 5060, false, -1, now));
     };
     assert(h.manager.set_account(c, 0)); h.manager.tick(0);
@@ -216,7 +216,7 @@ int main(int argc, char** argv) {
     // Exact granted lifetimes from the acknowledging 200 in live frame 572.
     feed(replacement, 200, "Contact: " + zoiper + ",<" + old_uri +
          ">;expires=120,<" + new_uri + ">;expires=120\r\n", 3);
-    assert(!h.manager.is_registered("fusion"));
+    assert(!h.manager.is_registered("fixture-office"));
     assert(h.manager.account(0).contact == new_uri);
     assert(h.manager.account(0).last_status == 502);
     // An acknowledged positive old binding must remain owned until proved retired.
@@ -231,10 +231,10 @@ int main(int argc, char** argv) {
   }
   if (scenario == "local-address-without-rport") {
     assert(!tcp);
-    h.hooks.local_ip = [](void*, uint32_t) { return std::string("192.168.1.63"); };
+    h.hooks.local_ip = [](void*, uint32_t) { return std::string("198.51.100.63"); };
     h.manager.set_hooks(h.hooks);
-    const std::string old = "sip:esphome-office@192.168.1.63:5060;transport=udp";
-    const std::string current = "sip:esphome-office@192.168.1.64:5060;transport=udp";
+    const std::string old = "sip:esphome-office@198.51.100.63:5060;transport=udp";
+    const std::string current = "sip:esphome-office@198.51.100.64:5060;transport=udp";
     assert(h.manager.set_account(c, 0));
     h.manager.tick(0);
     const auto initial = h.first.receive();
@@ -242,7 +242,7 @@ int main(int argc, char** argv) {
     h.feed(h.first, h.success(initial, 60), 1);
     assert(h.manager.is_registered("office") && h.manager.account(0).observed_ip == 0);
 
-    h.hooks.local_ip = [](void*, uint32_t) { return std::string("192.168.1.64"); };
+    h.hooks.local_ip = [](void*, uint32_t) { return std::string("198.51.100.64"); };
     h.manager.set_hooks(h.hooks);
     h.manager.connection_lost(0, 2);
     h.manager.tick(2);
@@ -264,20 +264,20 @@ int main(int argc, char** argv) {
   }
   if (scenario == "nat-contact-owner") {
     assert(!tcp);
-    constexpr uint32_t vip = 0x0afffffe;
+    constexpr uint32_t vip = 0xcb00710a;
     const std::string mode = argc > 3 ? argv[3] : "basic";
-    c.registrar = "fusionpbx.tecnodata.net"; c.port = 5060;
-    h.hooks.resolve = [](void*, size_t, const std::string&) { return uint32_t{0x0afffffe}; };
-    h.hooks.local_ip = [](void*, uint32_t) { return std::string("192.168.1.63"); };
+    c.registrar = "registrar.example.org"; c.port = 5060;
+    h.hooks.resolve = [](void*, size_t, const std::string&) { return uint32_t{0xcb00710a}; };
+    h.hooks.local_ip = [](void*, uint32_t) { return std::string("198.51.100.63"); };
     h.hooks.send = [](void* ctx, size_t index, std::string_view message, uint32_t ip, uint16_t port, bool stream) {
-      assert(ip == 0x0afffffe && port == 5060 && !stream);
+      assert(ip == 0xcb00710a && port == 5060 && !stream);
       auto& fixture = *static_cast<Harness*>(ctx);
       auto& peer = index == 0 ? fixture.first : fixture.second;
       return send(peer.esp, message.data(), message.size(), 0) == static_cast<ssize_t>(message.size());
     };
     h.manager.set_hooks(h.hooks);
     const auto feed = [&](const std::string& request, unsigned status, const std::string& extra, uint32_t now,
-                          const std::string& ip = "192.168.1.1", uint16_t port = 5060) {
+                          const std::string& ip = "198.51.100.1", uint16_t port = 5060) {
       auto message = response(request, status, extra);
       message.replace(message.find(";rport"), 6, ";received=" + ip + ";rport=" + std::to_string(port));
       if (mode == "via-lws") {
@@ -286,14 +286,14 @@ int main(int argc, char** argv) {
       }
       assert(h.manager.handle_response(message, vip, 5060, false, -1, now));
     };
-    const std::string old = "sip:esphome-office@192.168.1.63:5060;transport=udp";
-    std::string mapped = "sip:esphome-office@192.168.1.1:5060;transport=udp";
+    const std::string old = "sip:esphome-office@198.51.100.63:5060;transport=udp";
+    std::string mapped = "sip:esphome-office@198.51.100.1:5060;transport=udp";
     assert(h.manager.set_account(c, 0)); h.manager.tick(0);
     auto initial = h.first.receive();
     assert(field(initial, "Contact") == "<" + old + ">;expires=3600");
     if (mode == "uncorrelated") {
       auto bad = response(initial, 200, "Contact: <" + old + ">;expires=60\r\n");
-      bad.replace(bad.find(";rport"), 6, ";received=192.168.1.1;rport=5060");
+      bad.replace(bad.find(";rport"), 6, ";received=198.51.100.1;rport=5060");
       for (const std::string name : {"Call-ID", "CSeq", "Via"}) {
         auto wrong = bad; wrong.insert(wrong.find(field(bad, name)), "wrong");
         h.manager.handle_response(wrong, vip, 5060, false, -1, 1);
@@ -306,16 +306,16 @@ int main(int argc, char** argv) {
       assert(h.manager.request_registration("office", true, 1)); h.manager.tick(1); initial = h.first.receive();
     }
     const bool no_nat = mode == "no-nat" || mode == "local-ip-change";
-    feed(initial, 200, "Contact: <" + old + ">;expires=60\r\n", 1, no_nat ? "192.168.1.63" : "192.168.1.1");
+    feed(initial, 200, "Contact: <" + old + ">;expires=60\r\n", 1, no_nat ? "198.51.100.63" : "198.51.100.1");
     if (no_nat) {
       assert(h.manager.is_registered("office") && !h.manager.account(0).pending);
       assert(h.manager.account(0).cseq == 1 && h.manager.account(0).retiring_contact.empty());
       if (mode == "no-nat") { std::cout << "PASS nat-contact-owner udp\n"; return 0; }
-      h.hooks.local_ip = [](void*, uint32_t) { return std::string("192.168.1.64"); };
+      h.hooks.local_ip = [](void*, uint32_t) { return std::string("198.51.100.64"); };
       h.manager.set_hooks(h.hooks); h.manager.connection_lost(0, 2); h.manager.tick(2);
       auto refresh = h.first.receive();
-      feed(refresh, 200, "Contact: <" + old + ">;expires=60\r\n", 3, "192.168.1.64");
-      mapped = "sip:esphome-office@192.168.1.64:5060;transport=udp";
+      feed(refresh, 200, "Contact: <" + old + ">;expires=60\r\n", 3, "198.51.100.64");
+      mapped = "sip:esphome-office@198.51.100.64:5060;transport=udp";
     }
     assert(!h.manager.is_registered("office") && h.manager.account(0).pending);
     auto retirement = h.first.receive();
@@ -342,7 +342,7 @@ int main(int argc, char** argv) {
     if (mode == "intent") assert(h.manager.request_registration("office", false, 4));
     // A Call-ID-based registrar removes all of this Call-ID's bindings here.
     // No new Contact exists yet, and the unrelated peer's Call-ID is untouched.
-    const std::string other = "Contact: <sip:418@192.168.1.1:47941;transport=TCP>;expires=31\r\n";
+    const std::string other = "Contact: <sip:901@198.51.100.1:49161;transport=TCP>;expires=31\r\n";
     feed(retirement, 200, mode == "reset" ? other + "Contact: <" + old + ">;expires=0\r\n" : other, 5);
     assert(h.manager.account(0).retiring_contact.empty());
     if (mode == "intent") {
@@ -355,20 +355,20 @@ int main(int argc, char** argv) {
     assert(field(publish, "Expires") == "3600");
     assert(publish.find("expires=0") == std::string::npos && publish.find("Contact: *") == std::string::npos);
     assert(!h.manager.is_registered("office"));
-    const std::string observed = mode == "local-ip-change" ? "192.168.1.64" : "192.168.1.1";
+    const std::string observed = mode == "local-ip-change" ? "198.51.100.64" : "198.51.100.1";
     feed(publish, 200, other + "Contact: <" + mapped + ">;expires=60\r\n", 6, observed);
     assert(h.manager.is_registered("office") && !h.manager.account(0).pending);
-    assert(h.manager.match_incoming("418", vip, false, -1) == 0);
-    assert(h.manager.match_incoming("418", 0xc0a8013d, false, -1) < 0);
+    assert(h.manager.match_incoming("901", vip, false, -1) == 0);
+    assert(h.manager.match_incoming("901", 0xc633643d, false, -1) < 0);
     if (mode == "mapping") {
       h.manager.tick(48006); auto refresh = h.first.receive();
-      feed(refresh, 200, "Contact: <" + mapped + ">;expires=60\r\n", 48007, "192.168.1.2", 5070);
+      feed(refresh, 200, "Contact: <" + mapped + ">;expires=60\r\n", 48007, "198.51.100.2", 5070);
       auto retire = h.first.receive();
       assert(field(retire, "Contact") == "<" + mapped + ">;expires=0");
       feed(retire, 200, other, 48008);
       auto changed = h.first.receive();
-      assert(field(changed, "Contact") == "<sip:esphome-office@192.168.1.2:5070;transport=udp>;expires=3600");
-      feed(changed, 200, "Contact: <sip:esphome-office@192.168.1.2:5070;transport=udp>;expires=60\r\n", 48009, "192.168.1.2", 5070);
+      assert(field(changed, "Contact") == "<sip:esphome-office@198.51.100.2:5070;transport=udp>;expires=3600");
+      feed(changed, 200, "Contact: <sip:esphome-office@198.51.100.2:5070;transport=udp>;expires=60\r\n", 48009, "198.51.100.2", 5070);
       assert(h.manager.is_registered("office"));
     }
     if (mode == "reset") {
@@ -379,7 +379,7 @@ int main(int argc, char** argv) {
         auto second = c; second.id = "ha";
         assert(h.manager.set_account(second, 7)); h.manager.tick(7);
         auto request = h.second.receive();
-        feed(request, 200, "Contact: <sip:esphome-ha@192.168.1.63:5060;transport=udp>;expires=60\r\n", 8, "192.168.1.63");
+        feed(request, 200, "Contact: <sip:esphome-ha@198.51.100.63:5060;transport=udp>;expires=60\r\n", 8, "198.51.100.63");
         assert(h.manager.is_registered("ha"));
       }
       const uint32_t disable_at = mode == "mapping" ? 48010 : 9;

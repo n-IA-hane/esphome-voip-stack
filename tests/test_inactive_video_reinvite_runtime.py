@@ -31,7 +31,7 @@ def source():
 #include "esphome/components/voip_stack/sip_record.h"
 constexpr unsigned MAX_SIP_BODY_BYTES=4096;
 '''+sdp_fixture_source()
-    code = code.replace('\"192.0.2.1\"', '\"192.168.1.192\"')
+    code = code.replace('\"192.0.2.1\"', '\"198.51.100.21\"')
     helpers = '\n'.join(block(parser, marker) for marker in [
         'std::string header_value(', 'std::string header_values(', 'std::string tag_from_header(',
         'uint32_t cseq_number(', 'std::string message_body(', 'std::string name_addr_uri(',
@@ -47,7 +47,7 @@ constexpr unsigned MAX_SIP_BODY_BYTES=4096;
 struct Child {
  bool running=true,send=false,receive=false,fail_retarget=false,rtcp_send=true;unsigned calls=0;
  void set_rtcp_send_enabled(bool enabled){rtcp_send=enabled;}
- uint32_t ip=0xc0a801c8,rtcp_ip=0xc0a801c8;uint16_t port=40040,rtcp_port=40041;
+ uint32_t ip=0xc6336414,rtcp_ip=0xc6336414;uint16_t port=42040,rtcp_port=42041;
  bool is_running()const{return running;}
  bool can_retarget_inactive_remote()const{return running&&!send&&!receive;}
  bool retarget_inactive_remote(uint32_t i,uint16_t p,uint32_t ri,uint16_t rp){
@@ -75,7 +75,7 @@ struct Child {
  enum class MediaLifecyclePhase{IDLE,ACTIVE,CLEANING,SHUTTING_DOWN};
  std::atomic<MediaLifecyclePhase>media_lifecycle_phase_{MediaLifecyclePhase::ACTIVE};
  std::string local_tag_="local",remote_tag_="remote",last_invite_via_="old-via",last_invite_from_="old-from",last_invite_to_="old-to",last_invite_cseq_="1 INVITE",last_invite_response_="old-response",remote_target_uri_="sip:old-target",call_id_="owned-call";
- uint32_t last_invite_cseq_number_=1,remote_dialog_cseq_=1,last_invite_peer_ip_v4_=0xc0a801c8;uint16_t last_invite_peer_port_=5060;
+ uint32_t last_invite_cseq_number_=1,remote_dialog_cseq_=1,last_invite_peer_ip_v4_=0xc6336414;uint16_t last_invite_peer_port_=5060;
  #ifdef USE_ESPHOME_VOIP_STACK_VIDEO
  CallVideoIntent video_call_intent_{};
  #endif
@@ -83,7 +83,7 @@ struct Child {
  void *video_source_=nullptr,*video_sink_=this;VideoCapability video_rx_,negotiated_video_capability_;
  Child child;Child*video_session_=&child;
  std::atomic<bool>video_send_requested_{false};uint8_t video_offer_payload_type_=26;
- uint16_t video_rtp_port_=40002,remote_video_rtp_port_=0,remote_video_rtcp_port_=0;
+ uint16_t video_rtp_port_=42002,remote_video_rtp_port_=0,remote_video_rtcp_port_=0;
  uint32_t remote_video_ip_v4_=0,remote_video_rtcp_ip_v4_=0;
  std::string confirmed_local_sdp_;
  DtmfFormat dtmf_tx{},dtmf_rx{};uint8_t dtmf_offered_clocks_=0;
@@ -154,9 +154,9 @@ int main(int argc,char**argv){
  t.local_offered_tx_formats_.formats[0]=f;f.sample_rate=48000;t.local_offered_tx_formats_.formats[1]=f;
  auto initial=initial_answer;
  if(mode=="active-retarget")initial.replace(initial.find("a=inactive"),10,"a=sendonly");
- assert(t.learn_remote_rtp_from_sdp_(initial,0xc0a801c8,true));
+ assert(t.learn_remote_rtp_from_sdp_(initial,0xc6336414,true));
  assert(t.tx.sample_rate==16000&&t.rx.sample_rate==48000&&t.tx_pt==97&&t.rx_pt==96&&t.accepted.count==2);
- assert(t.video_negotiated_&&!t.video_send_enabled_&&t.remote_video_rtp_port_==40040);
+ assert(t.video_negotiated_&&!t.video_send_enabled_&&t.remote_video_rtp_port_==42040);
  t.child.send=t.video_send_enabled_;t.child.receive=t.video_receive_enabled_;
  const auto old_rx=t.accepted;const auto old_tx=t.tx;const auto old_format=t.negotiated_video_capability_;
  const auto old_dtmf=DtmfConfig{t.dtmf_tx,t.dtmf_rx};const auto old_direction=t.video_receive_enabled_;
@@ -171,16 +171,16 @@ int main(int argc,char**argv){
    proposal.erase(position,proposal.find("\r\n",position)+2-position);
  }
  if(mode=="old-ports"){
-  proposal.replace(proposal.find("video 40042"),11,"video 40040");
-  proposal.replace(proposal.find("rtcp:40043"),10,"rtcp:40041");
+  proposal.replace(proposal.find("video 42042"),11,"video 42040");
+  proposal.replace(proposal.find("rtcp:42043"),10,"rtcp:42041");
  }
  if(mode=="inactive-to-active")proposal.replace(proposal.find("a=inactive"),10,"a=sendonly");
- if(mode=="no-rtcp-attribute")proposal.erase(proposal.find("a=rtcp:40043"),14);
+ if(mode=="no-rtcp-attribute")proposal.erase(proposal.find("a=rtcp:42043"),14);
  if(mode=="format-change")proposal+="a=framerate:5\r\n";
  t.child.fail_retarget=mode=="commit-failure";
- t.fail_send=mode=="send-failure";t.remote_ip_v4_=0xc0a801c8;
- const std::string request="INVITE sip:esp@192.168.1.192 SIP/2.0\r\nFrom: <sip:ha@192.168.1.200>;tag=remote\r\nTo: <sip:esp@192.168.1.192>;tag=local\r\nCSeq: 2 INVITE\r\nVia: SIP/2.0/UDP 192.168.1.200;branch=z9hG4bK-owned\r\nContact: <sip:new-target@192.168.1.200>\r\nContent-Type: application/sdp\r\nContent-Length: "+std::to_string(proposal.size())+"\r\n\r\n"+proposal;
- sockaddr_in peer{};peer.sin_addr.s_addr=htonl(0xc0a801c8);peer.sin_port=htons(5060);
+ t.fail_send=mode=="send-failure";t.remote_ip_v4_=0xc6336414;
+ const std::string request="INVITE sip:esp@198.51.100.21 SIP/2.0\r\nFrom: <sip:ha@198.51.100.20>;tag=remote\r\nTo: <sip:esp@198.51.100.21>;tag=local\r\nCSeq: 2 INVITE\r\nVia: SIP/2.0/UDP 198.51.100.20;branch=z9hG4bK-owned\r\nContact: <sip:new-target@198.51.100.20>\r\nContent-Type: application/sdp\r\nContent-Length: "+std::to_string(proposal.size())+"\r\n\r\n"+proposal;
+ sockaddr_in peer{};peer.sin_addr.s_addr=htonl(0xc6336414);peer.sin_port=htons(5060);
  const bool result=t.handle_reinvite_(request,peer);
  std::cerr<<"status="<<t.status<<" reason="<<t.reason<<" final_attempts="<<t.finals<<" child_calls="<<t.child.calls<<" remote_video="<<t.remote_video_rtp_port_<<"\n";
  assert(t.tx==old_tx&&t.media_active_&&t.media_proposal_epoch_==2);
@@ -192,25 +192,25 @@ int main(int argc,char**argv){
   assert(result&&t.status==488&&t.reason=="video_renegotiation_unsupported"&&t.finals==0);
  }else if(mode=="commit-failure"){
   assert(result&&t.status==200&&t.finals==1&&t.terminate_after_invite_ack_&&t.stops==1&&t.signals==1);
-  assert(t.remote_video_rtp_port_==40040&&t.remote_video_rtcp_port_==40041&&!t.video_receive_enabled_);
+  assert(t.remote_video_rtp_port_==42040&&t.remote_video_rtcp_port_==42041&&!t.video_receive_enabled_);
   assert(t.remote_dialog_cseq_==2&&t.last_invite_cseq_number_==2);
  }else if(mode=="send-failure"){
   assert(!result&&t.status==200&&t.finals==1);
  }else{
   assert(result&&t.status==200&&t.finals==1);
-  assert(t.remote_video_rtp_port_==((mode=="old-ports"||mode=="alias-shrink")?40040:40042));
-  assert(t.remote_video_rtcp_port_==((mode=="old-ports"||mode=="alias-shrink")?40041:40043));
-  assert(t.remote_dialog_cseq_==2&&t.last_invite_cseq_number_==2&&t.remote_target_uri_=="sip:new-target@192.168.1.200");
+  assert(t.remote_video_rtp_port_==((mode=="old-ports"||mode=="alias-shrink")?42040:42042));
+  assert(t.remote_video_rtcp_port_==((mode=="old-ports"||mode=="alias-shrink")?42041:42043));
+  assert(t.remote_dialog_cseq_==2&&t.last_invite_cseq_number_==2&&t.remote_target_uri_=="sip:new-target@198.51.100.20");
   assert(!t.video_send_enabled_&&!t.video_receive_enabled_&&t.active_emits==0);
   assert(t.answer.find("a=inactive")!=std::string::npos);
  }
  if(reject||mode=="send-failure"){
-  assert(t.remote_video_rtp_port_==40040&&t.remote_video_rtcp_port_==40041&&t.video_receive_enabled_==old_direction);
+  assert(t.remote_video_rtp_port_==42040&&t.remote_video_rtcp_port_==42041&&t.video_receive_enabled_==old_direction);
   assert(t.remote_dialog_cseq_==1&&t.last_invite_cseq_number_==1&&t.remote_target_uri_=="sip:old-target");
  }
  const bool moved=mode=="new-ports"||mode=="no-rtcp-attribute";
  assert(t.child.calls==((moved||mode=="commit-failure")?1U:0U));
- assert(t.child.port==(moved?40042:40040)&&t.child.rtcp_port==(moved?40043:40041));
+ assert(t.child.port==(moved?42042:42040)&&t.child.rtcp_port==(moved?42043:42041));
 }
 '''
 

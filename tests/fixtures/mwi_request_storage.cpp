@@ -114,16 +114,17 @@ uint64_t hash_wire(const Capture &c) {
 void run(unsigned auth, bool refresh, bool fail) {
   SipRegistration::Account owner;
   owner.config.id = "ha";
-  owner.config.username = "waveshare-s3-touch-lcd-185c-v2";
-  owner.config.registrar = owner.config.domain = "192.168.1.200";
+  // Preserve the captured identity's length for the allocation workload.
+  owner.config.username = "fixture-panel-terminal-0000001";
+  owner.config.registrar = owner.config.domain = "198.51.100.20";
   owner.config.password = "fixture-only-not-a-real-secret";
   owner.config.port = 5060;
   owner.config.expires = 3600;
   owner.config_revision = 1;
   owner.occupied = owner.desired = owner.bound = true;
-  owner.target_ip = 0xc0a801c8;
+  owner.target_ip = 0xc6336414;
   owner.target_port = 5060;
-  owner.contact = "sip:waveshare-s3-touch-lcd-185c-v2@192.168.1.192:5060";
+  owner.contact = "sip:fixture-panel-terminal-0000001@198.51.100.21:5060";
   Client c;
   Capture sent;
   sent.owner = &c;
@@ -136,7 +137,7 @@ void run(unsigned auth, bool refresh, bool fail) {
     return std::string(32, 'a');
   };
   hooks.local_ip = [](void *, uint32_t) {
-    return std::string("192.168.1.192");
+    return std::string("198.51.100.21");
   };
   hooks.send = [](void *ctx, size_t, std::string_view msg, uint32_t, uint16_t,
                   bool) {
@@ -156,10 +157,10 @@ void run(unsigned auth, bool refresh, bool fail) {
   auto &row = c.row();
   const size_t empty_capacity = row.request.capacity();
   if (refresh) {
-    row.call_id = "mwi-stable-usage@192.168.1.192";
+    row.call_id = "mwi-stable-usage@198.51.100.21";
     row.tag = "stable-local-tag";
     row.remote_tag = "server";
-    row.remote_target = "sip:mailbox@192.168.1.200";
+    row.remote_target = "sip:mailbox@198.51.100.20";
     row.subscribed = true;
     row.notify_seen = true;
     row.expires_ms = 100000;

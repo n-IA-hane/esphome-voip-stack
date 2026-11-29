@@ -1,20 +1,21 @@
 {
-  "source_pcap_sha256": "ecb8712a2e02ef337a80a87e63aa257b69c92a2268f69ac16fde4b507184fdda",
   "bodies": {
     "initial_answer": {
       "frame": 35,
-      "sha256": "a3c64b1c78b6663bfe1cec656c0f3c8f394bf4fd516ca7f4163f97a509a99e5d",
+      "sha256": "0fcc03b73f22ed1e89603b9ca03a442e6cf7b125e286ecf68162aaa0f6ae747c",
       "bytes": 402
     },
     "video_on_answer": {
       "frame": 133,
-      "sha256": "2a27b9f7a27b4b7f0d2a80c2b9991875bc4e3f6e229b25a585749ca54c9b852b",
+      "sha256": "452dae109812b3607932e68c57aad51b62f32310c109d686f5010ebec69be3fa",
       "bytes": 535
     },
     "video_off_answer": {
       "frame": 503,
-      "sha256": "a7ccb23107691d1061083535072cc35c6be405aa750cc4369a2701ba740e9992",
+      "sha256": "a7e1a6d9348ffc45645fae1b2fdafbf70c6155dbd87ec2f9c6bf82f999cbf146",
       "bytes": 535
     }
-  }
+  },
+  "source": "Capture-derived SDP, anonymized before replay; frame numbers identify the original capture.",
+  "anonymization": "RFC 5737 addresses, synthetic origin session ID, RTP/RTCP ports shifted by 2000. Codec, payload, timing, direction and session-version fields are unchanged."
 }
