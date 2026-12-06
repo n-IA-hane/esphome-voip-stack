@@ -103,6 +103,25 @@ int main(int argc,char **argv) {
   cache.snapshot(&info);assert(info.state==BlfState::CALLING&&info.ringing_dialogs==0);
   assert(cache.apply(doc(10,"full","<dialog id='out' direction='initiator'><state>early</state></dialog><dialog id='in' direction='recipient'><state>early</state></dialog>"))==BlfDocumentResult::APPLIED);
   cache.snapshot(&info);assert(info.state==BlfState::RINGING&&info.ringing_dialogs==1);
+ } else if(scenario=="recipient-progress") {
+  unsigned version=0;
+  for(const char *state:{"trying","proceeding","early"}) {
+   const auto xml=doc(version,"full",std::string("<dialog id='incoming' direction='recipient'><state>")+state+"</state></dialog>");
+   assert(cache.apply(xml)==BlfDocumentResult::APPLIED);
+   cache.snapshot(&info);assert(info.available&&info.state==BlfState::RINGING&&info.version==version);
+   assert(info.ringing_dialogs==(std::string(state)=="early"?1:0));
+   ++version;
+  }
+  assert(cache.apply(doc(3,"full",""))==BlfDocumentResult::APPLIED);
+  cache.snapshot(&info);assert(info.available&&info.state==BlfState::IDLE&&info.version==3);
+  assert(cache.apply(doc(2,"full","<dialog id='stale' direction='recipient'><state>early</state></dialog>"))==BlfDocumentResult::IGNORED);
+  cache.snapshot(&info);assert(info.available&&info.state==BlfState::IDLE&&info.version==3);
+  assert(cache.apply(doc(4,"full","<dialog id='outgoing' direction='initiator'><state>trying</state></dialog>"))==BlfDocumentResult::APPLIED);
+  cache.snapshot(&info);assert(info.state==BlfState::CALLING&&info.ringing_dialogs==0);
+  assert(cache.apply(doc(5,"full","<dialog id='legacy'><state>proceeding</state></dialog>"))==BlfDocumentResult::APPLIED);
+  cache.snapshot(&info);assert(info.state==BlfState::CALLING&&info.ringing_dialogs==0);
+  assert(cache.apply(doc(6,"full",""))==BlfDocumentResult::APPLIED);
+  cache.snapshot(&info);assert(info.available&&info.state==BlfState::IDLE&&info.version==6);
  } else if(scenario=="stdin") {
   const std::string body(std::istreambuf_iterator<char>(std::cin),{});
   assert(cache.apply(body)==BlfDocumentResult::APPLIED);cache.snapshot(&info);
@@ -120,7 +139,7 @@ int main(int argc,char **argv) {
     return binary
 
 
-@pytest.mark.parametrize("scenario", ["partial", "namespace", "unicode", "first-partial", "limits", "invalid", "directions"])
+@pytest.mark.parametrize("scenario", ["partial", "namespace", "unicode", "first-partial", "limits", "invalid", "directions", "recipient-progress"])
 def test_dialog_info_updates_are_bounded_and_transactional(parser_binary, scenario):
     result = subprocess.run([parser_binary, scenario], capture_output=True, text=True, timeout=5)
     assert result.returncode == 0, result.stderr

@@ -435,7 +435,10 @@ void BlfDialogCache::snapshot(BlfStatus *out) const {
         // not establish that this phone can receive a directed pickup.
         if (entry.direction == BlfDialogDirection::RECIPIENT) ++out->ringing_dialogs;
       }
-    } else if (entry.state == BlfState::CALLING) calling = true;
+    } else if (entry.state == BlfState::CALLING) {
+      if (entry.direction == BlfDialogDirection::RECIPIENT) ringing = true;
+      else calling = true;
+    }
     else if (entry.state == BlfState::ACTIVE) ++out->active_dialogs;
     else if (entry.state == BlfState::HELD) ++out->held_dialogs;
     else unknown = true;

@@ -579,12 +579,12 @@ bool SipTransport::pump_tcp_tx_(SipTcpFlow &flow, bool writable) {
     if (!this->flush_tcp_tx_locked_(flow)) return false;
   }
 #ifdef USE_ESPHOME_VOIP_REGISTRATION
-  // A stateless response can outlive its last read under backpressure. Return
-  // the bounded spare only after its bytes were sent, using normal idle checks.
-  // Acquire dialog ownership after releasing the send lock, in the usual order.
-  if (&flow == &this->inbound_tcp_flow_ && flow.tx_deadline.load(std::memory_order_acquire) == 0) {
-    LockGuard lock(this->dialog_mutex_);
-    this->reclaim_idle_inbound_tcp_(flow);
+  // Retain a drained spare for the next request, using its existing idle lease.
+  // Admission may still reclaim it under pressure; adopted dialogs are separate.
+  if (&flow == &this->inbound_tcp_flow_ && flow.rx_buffer.empty() &&
+      flow.tx_deadline.load(std::memory_order_acquire) == 0) {
+    const uint32_t deadline = millis() + SIP_TRANSACTION_TIMEOUT_MS;
+    flow.ingress_deadline.store(deadline != 0 ? deadline : 1, std::memory_order_release);
   }
 #endif
   return true;
@@ -655,9 +655,6 @@ void SipTransport::handle_sip_stream_(int socket, const sockaddr_in &src) {
       const int err = errno;
       if (err == EINTR) continue;
       if (err == EWOULDBLOCK || err == EAGAIN || err == ENOTCONN || err == EINPROGRESS || err == EALREADY) {
-        // Both unread requests and retained response bytes still own the spare.
-        if (flow == &this->inbound_tcp_flow_ && flow->rx_buffer.empty() &&
-            flow->tx_deadline.load(std::memory_order_acquire) == 0) this->close_tcp_flow_(*flow);
         return;
       }
       ESP_LOGW(TAG, "SIP TCP RX failed: %s (%d: %s)", socket_errno_name(err), err, socket_errno_text(err));
@@ -690,6 +687,12 @@ void SipTransport::handle_sip_stream_(int socket, const sockaddr_in &src) {
     }
     // The authorized INVITE may have exchanged the two storage slots.
     // Reacquire by socket before the next record or read.
+    flow = this->tcp_flow_for_socket_(socket);
+    if (flow == &this->inbound_tcp_flow_ && flow->rx_buffer.empty() &&
+        flow->tx_deadline.load(std::memory_order_acquire) == 0) {
+      const uint32_t deadline = millis() + SIP_TRANSACTION_TIMEOUT_MS;
+      flow->ingress_deadline.store(deadline != 0 ? deadline : 1, std::memory_order_release);
+    }
   }
 #else
 
