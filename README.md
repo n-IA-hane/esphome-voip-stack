@@ -777,59 +777,26 @@ can reject the directory refresh rather than overwrite a manual endpoint;
 use distinct peer names and routes. No HA device identifier or
 controller-issued call identity is needed.
 
-ESP devices can also publish optional HA-managed group membership:
+Ring groups, queues, conference memberships and conference ringing belong to
+an account on the SIP PBX. In VoIP Stack, create the group with **Add group** in
+Home Assistant, then select existing groups from the phone or group settings.
+The ESP calls their ordinary SIP directory contacts; HA handles ringing,
+queue policy and conference mixing. Another SIP PBX manages its own memberships.
+LDAP and BLF continue to provide shared contacts and live phone status.
 
-```yaml
-voip_stack:
-  id: phone
-  conference_groups: CG Home, CG Workshop
-  conference_ring: true
-  ring_groups: RG Home
+Firmware options `ring_groups`, `queues`, `conference_groups` and
+`conference_ring`, their native text/switch platforms and their
+`ha_integration` options have been removed. Remove those declarations from
+custom YAML before generating new firmware. HA imports existing saved
+memberships into native groups once; later reports from old firmware do not
+replace the account settings. Installing this firmware does not change the
+account's memberships.
 
-text:
-  - platform: voip_stack
-    type: ring_groups
-    name: VoIP Ring Groups
-  - platform: voip_stack
-    type: conference_groups
-    name: VoIP Conference Groups
-
-switch:
-  - platform: voip_stack
-    conference_ring:
-      name: VoIP Ring On Conference
-```
-
-`conference_groups` and `ring_groups` accept one name or a comma-separated list. `conference_groups` means calling the group joins an HA-mixed conference immediately. `conference_ring` makes this device ring when another member starts one of its conference groups; with it disabled, the device can still join by calling the conference contact manually. `ring_groups` means calling the group makes all members ring and the first answer wins. All group routing is handled by the Home Assistant `voip_stack` integration; from the ESP point of view the group is just another phonebook contact. They require the HA integration release that documents group routing support.
-
-The ESP component does not implement a PBX. It only publishes local membership
-metadata through dedicated HA entities and calls the resulting phonebook
-contact by name. Home Assistant materializes the group entries, performs SIP
-forking for ring groups, mixes conference rooms, and serves the directory over LDAP
-back to the ESP devices.
-
-Queue declarations use the same per-phone ownership as ring groups:
-
-```yaml
-voip_stack:
-  queues: "Support, 700"
-```
-
-With native HA integration enabled, **VoIP Queues** is an editable configuration
-text. `ha_integration: { queues: false }` omits that entity. With
-`ha_integration: false`, an optional manual text uses `platform: voip_stack`,
-`type: queues` and a name, just like the group texts above. Queue names are
-limited to 32 UTF-8 bytes each, with a 240-byte comma-separated list. Their
-persisted value uses a separate preference key, preserving existing routing
-identity and group preferences.
-
-HA owns queue devices, routing and each agent's persistent available, paused or
-logged-out state. Membership updates do not re-register the SIP account. The HA
-editor can queue changes while an ESP is offline; a stale reconnect report does
-not overwrite pending HA changes. See the
+The native HA adapter remains optional. Existing Call, answer, hangup, Assist,
+phonebook and diagnostic controls keep their normal owners. Membership changes
+in HA require no firmware upload or SIP re-registration. See the
 [HA group and queue guide](https://github.com/n-IA-hane/esphome-intercom/blob/dev/docs/GROUPS_AND_QUEUES.md)
-for central member editing, manual and automatic group lifetime, services and
-queue login/pause BLF keys. This requires the matching HA integration version.
+for member selection and queue login/pause BLF keys.
 
 ### Home Assistant inbound routing
 
@@ -914,7 +881,7 @@ Audio and diagnostic actions: `voip_stack.set_volume`,
 ## Entities
 
 `voip_stack:` alone enables the local SIP/RTP engine. HA discovery, card mirror
-state, editable groups and diagnostics are exposed by declaring the native
+state and diagnostics are exposed by declaring the native
 platform entities you need:
 
 | Platform | Type | Content |
@@ -926,10 +893,6 @@ platform entities you need:
 | `text_sensor` | `contacts` | Published local contact list. |
 | `text_sensor` | `transport` | Active signaling transport. |
 | `text_sensor` | `sip_snapshot` | SIP and media details captured on call or configuration changes. Run `voip_stack.dump_diagnostics` for current counters. With `audio_debug: true`, active calls also sample every 500 ms. |
-| `text` | `ring_groups` | Editable comma-separated ring group memberships. |
-| `text` | `queues` | Editable comma-separated queue declarations; HA owns agent login and pause. |
-| `text` | `conference_groups` | Editable comma-separated conference group memberships. |
-| `switch` | `conference_ring` | Ring this endpoint when another participant starts one of its conference groups. |
 
 The following manual surface is for configurations with automatic HA integration
 disabled (`ha_integration: false`). With native HA enabled, its state and routing
@@ -956,16 +919,8 @@ text_sensor:
 
 text:
   - platform: voip_stack
-    type: ring_groups
-    name: VoIP Ring Groups
-  - platform: voip_stack
-    type: conference_groups
-    name: VoIP Conference Groups
-
-switch:
-  - platform: voip_stack
-    conference_ring:
-      name: VoIP Ring On Conference
+    type: extension
+    name: VoIP Extension
 ```
 
 Declared entities:
@@ -1070,11 +1025,6 @@ central JSON `set_contacts` service is a separate supported interface.
 | `audio.codecs` | required | Ordered declared codecs with separate ordered TX/RX format lists. |
 | `static_contacts` | `[]` | YAML dial plan. |
 | `extension` | `""` | Local SIP extension/user part. |
-| `conference_groups` | `""` | Optional HA-managed conference group membership, single name or comma-separated list. |
-| `conference_ring` | `false` | Ring this device when another member starts its conference group. |
-| `ring_groups` | `""` | Optional HA-managed ring group membership, single name or comma-separated list. |
-| `queues` | empty | Optional HA queue declarations, single name or comma-separated list. |
-| `ha_integration.queues` | enabled with HA | Queue configuration text; `false` omits it. |
 | `paging_auto_answer_peers` | `[]` | Trusted source IPv4 addresses for per-call direct paging; at most 16 retained. |
 | `registration.accounts[].allow_paging_auto_answer` | `false` | Allow per-call paging from that matched manual PBX account. |
 | `initial_contact` | `""` | Initial SIP username, number or URI. Empty selects the first alphabetical contact. Explicit targets remain usable without LDAP on the selected SIP line. |

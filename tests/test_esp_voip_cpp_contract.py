@@ -2244,62 +2244,17 @@ def test_sip_tcp_rx_is_bounded_and_active_dialog_accept_is_guarded() -> None:
     )
 
 
-def test_endpoint_group_membership_is_optional_and_forward_compatible() -> None:
-    init_py = read("__init__.py")
+def test_membership_configuration_has_one_ha_account_owner() -> None:
     header = read("voip_stack.h")
-    stack_cpp = read("voip_stack.cpp")
+    init_py = read("__init__.py")
     text_py = read("text.py")
-    text_sensor_py = read("text_sensor.py")
-    switch_py = read("switch.py")
-
-    assert 'CONF_CONFERENCE_GROUPS = "conference_groups"' in init_py
-    assert 'CONF_CONFERENCE_RING = "conference_ring"' in init_py
-    assert 'CONF_RING_GROUPS = "ring_groups"' in init_py
-    assert "_validate_endpoint_label" in init_py
-    assert 'len(value.encode("utf-8")) > 32' in init_py
-    assert 'len(group.encode("utf-8")) > 32' in init_py
-    assert "def _validate_group_list" in init_py
-    assert 'value.split(",")' in init_py
     assert 'cv.Optional(CONF_EXTENSION, default=""): _validate_endpoint_label' in init_py
-    assert 'cv.Optional(CONF_CONFERENCE_GROUPS, default=""): _validate_group_list' in init_py
-    assert 'cv.Optional(CONF_RING_GROUPS, default=""): _validate_group_list' in init_py
-    assert "set_conference_groups" in header
-    assert "set_conference_ring" in header
-    assert "set_ring_groups" in header
-    assert "set_extension_text" in header
-    assert "get_extension" in header
-    assert "std::string conference_groups_" in header
-    assert "bool conference_ring_{false}" in header
-    assert "std::string ring_groups_" in header
-    assert "text::Text *extension_text_{nullptr}" in header
-    assert "var.set_conference_groups" in init_py
-    assert "var.set_conference_ring" in init_py
-    assert "var.set_ring_groups" in init_py
-    assert 'TYPE_EXTENSION = "extension"' in text_py
-    assert '"set_extension_text"' in text_py
-    assert 'r"^[^|,;\\r\\n]*$"' in text_py
-    assert 'TYPE_RING_GROUPS = "ring_groups"' in text_py
-    assert 'TYPE_CONFERENCE_GROUPS = "conference_groups"' in text_py
-    assert "VoipStackGroupsText" in text_py
-    assert 'TYPE_ENDPOINT = "endpoint"' not in text_sensor_py
-    assert 'TYPE_LAST_REASON = "last_reason"' in text_sensor_py
-    assert 'CONF_CONFERENCE_RING = "conference_ring"' in switch_py
-
-    for retired in ("build_endpoint_string_", "publish_endpoint_", "request_endpoint_publish_"):
-        assert retired not in stack_cpp
+    assert '"extension"' in text_py and "VoipStackExtensionText" in text_py
+    for retired in ("set_ring_groups", "set_queues", "set_conference_groups", "set_conference_ring",
+                    "ring_groups_", "queues_", "conference_groups_", "conference_ring_"):
         assert retired not in header
-
-    set_extension = stack_cpp[
-        stack_cpp.index("void VoipStack::set_extension(") :
-        stack_cpp.index("\nvoid VoipStack::set_ring_groups")
-    ]
-    assert "normalize_endpoint_label(extension)" in set_extension
-    assert "this->extension_text_->publish_state(normalized)" in set_extension
-    assert "this->publish_sip_snapshot_()" in set_extension
-
-    settings = read("voip_settings.cpp")
-    assert "parse_json_roster_slot" not in settings
-    assert "cJSON" not in settings
+    assert "set_extension_text" in header and "get_extension" in header
+    assert "Group memberships and conference ringing" in init_py
 
 
 def test_voip_media_tasks_are_not_idle_polling() -> None:
@@ -2995,29 +2950,15 @@ def test_sip_signal_has_single_owner_across_transport_defer_boundary() -> None:
     assert "signal = std::move(signal)" in stack_cpp
 
 
-def test_routing_identity_uses_separate_versioned_persistence() -> None:
+def test_extension_alias_uses_a_small_record_and_read_only_legacy_migration() -> None:
     stack_h = read("voip_stack.h")
-    stack_cpp = read("voip_stack.cpp")
     settings_cpp = read("voip_settings.cpp")
-    init_py = read("__init__.py")
-
     assert "struct StoredRoutingSettings" in stack_h
     assert "char extension[MAX_EXTENSION_BYTES + 1]" in stack_h
-    assert "char ring_groups[MAX_GROUP_LIST_BYTES + 1]" in stack_h
-    assert "char conference_groups[MAX_GROUP_LIST_BYTES + 1]" in stack_h
+    assert 'fnv1_hash("voip_stack_extension_settings")' in settings_cpp
     assert 'fnv1_hash("voip_stack_routing_settings")' in settings_cpp
-    assert "routing_settings_loaded_" in settings_cpp
-    assert "schedule_save_routing_settings_();" in stack_cpp
-    assert 'len(normalized.encode("utf-8")) > 240' in init_py
-
-
-def test_conference_ring_restore_is_applied_once_by_parent() -> None:
-    stack_cpp = read("voip_stack.cpp")
-    publish = stack_cpp[
-        stack_cpp.index("void VoipStack::publish_entity_states()") :
-    ]
-    assert "conference_ring_switch_->get_initial_state_with_restore_mode()" in publish
-    assert "*initial && !this->conference_groups_.empty()" in publish
+    assert "sizeof(LegacyRoutingSettings) == 516" in settings_cpp
+    assert "queues_settings" not in settings_cpp
 
 
 def test_sip_transactions_keep_deadlines_on_tcp_and_ack_replay_is_transport_safe() -> None:

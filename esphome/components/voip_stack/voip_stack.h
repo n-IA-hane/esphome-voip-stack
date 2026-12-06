@@ -201,18 +201,8 @@ class VoipStack : public Component {
 #endif
   void set_extension(const std::string &extension);
   const std::string &get_extension() const { return this->extension_; }
-  void set_conference_groups(const std::string &groups);
-  const std::string &get_conference_groups() const { return this->conference_groups_; }
-  void set_conference_ring(bool enabled);
-  bool get_conference_ring() const { return this->conference_ring_; }
-  void set_ring_groups(const std::string &groups);
-  const std::string &get_ring_groups() const { return this->ring_groups_; }
 #ifdef USE_ESPHOME_VOIP_PAGING
   void set_paging_auto_answer_peers(const std::vector<std::string> &peers) { this->paging_auto_answer_peers_ = peers; }
-#endif
-#ifdef USE_ESPHOME_VOIP_STACK_QUEUES
-  void set_queues(const std::string &queues);
-  const std::string &get_queues() const { return this->queues_; }
 #endif
   // Effective ESPHome node name, including the optional MAC suffix.
   // Matches the slug HA uses for the esphome.{slug}_start_call action.
@@ -426,19 +416,12 @@ class VoipStack : public Component {
   void set_sip_snapshot_sensor(text_sensor::TextSensor *sensor) { this->sip_snapshot_sensor_ = sensor; }
 #endif
 #ifdef USE_TEXT
-  void set_ring_groups_text(text::Text *entity) { this->ring_groups_text_ = entity; }
-#ifdef USE_ESPHOME_VOIP_STACK_QUEUES
-  void set_queues_text(text::Text *entity) { this->queues_text_ = entity; }
-#endif
-  void set_conference_groups_text(text::Text *entity) { this->conference_groups_text_ = entity; }
   void set_extension_text(text::Text *entity) { this->extension_text_ = entity; }
 #endif
 #ifdef USE_SWITCH
   // Optional switch-platform registration.
   void register_auto_answer_switch(switch_::Switch *sw) { this->auto_answer_switch_ = sw; }
   void register_dnd_switch(switch_::Switch *sw) { this->dnd_switch_ = sw; }
-  void register_conference_ring_switch(switch_::Switch *sw) { this->conference_ring_switch_ = sw; }
-  switch_::Switch *get_conference_ring_switch() const { return this->conference_ring_switch_; }
 #ifdef USE_ESPHOME_VOIP_STACK_VIDEO
   void register_video_send_switch(switch_::Switch *sw) {
     this->video_send_switch_ = sw;
@@ -835,7 +818,6 @@ class VoipStack : public Component {
   // Optional switch entities (for state sync after boot).
   switch_::Switch *auto_answer_switch_{nullptr};
   switch_::Switch *dnd_switch_{nullptr};
-  switch_::Switch *conference_ring_switch_{nullptr};
 #ifdef USE_ESPHOME_VOIP_STACK_VIDEO
   switch_::Switch *video_send_switch_{nullptr};
 #endif
@@ -847,11 +829,6 @@ class VoipStack : public Component {
 #endif
 #ifdef USE_TEXT
   text::Text *extension_text_{nullptr};
-  text::Text *ring_groups_text_{nullptr};
-#ifdef USE_ESPHOME_VOIP_STACK_QUEUES
-  text::Text *queues_text_{nullptr};
-#endif
-  text::Text *conference_groups_text_{nullptr};
 #endif
   // Static contacts and atomic LDAP snapshots share one indexed phonebook.
   Phonebook phonebook_;
@@ -877,14 +854,8 @@ class VoipStack : public Component {
   std::string ha_display_name_;
 #endif
   std::string extension_;  // Optional internal dial-plan alias published to HA.
-  std::string conference_groups_;
-  bool conference_ring_{false};
-  std::string ring_groups_;
 #ifdef USE_ESPHOME_VOIP_PAGING
   std::vector<std::string> paging_auto_answer_peers_;
-#endif
-#ifdef USE_ESPHOME_VOIP_STACK_QUEUES
-  std::string queues_;
 #endif
   std::string last_published_destination_;
   // One-shot dialplan target used when call("target") cannot resolve locally
@@ -1193,23 +1164,13 @@ class VoipStack : public Component {
 
   static constexpr uint8_t ROUTING_SETTINGS_VERSION = 1;
   static constexpr size_t MAX_EXTENSION_BYTES = 32;
-  static constexpr size_t MAX_GROUP_LIST_BYTES = 240;
 
   struct StoredRoutingSettings {
     uint8_t version{ROUTING_SETTINGS_VERSION};
     char extension[MAX_EXTENSION_BYTES + 1]{};
-    char ring_groups[MAX_GROUP_LIST_BYTES + 1]{};
-    char conference_groups[MAX_GROUP_LIST_BYTES + 1]{};
   };
 
   ESPPreferenceObject routing_settings_pref_{};
-#ifdef USE_ESPHOME_VOIP_STACK_QUEUES
-  // Separate key preserves the existing routing v1 record when queues are added.
-  struct StoredQueuesSettings {
-    char queues[MAX_GROUP_LIST_BYTES + 1]{};
-  };
-  ESPPreferenceObject queues_settings_pref_{};
-#endif
   bool routing_settings_loaded_{false};
   bool routing_save_scheduled_{false};
 
@@ -1355,11 +1316,6 @@ class VoipStackDndSwitch : public switch_::Switch, public Parented<VoipStack> {
   }
 };
 
-class VoipStackConferenceRingSwitch : public switch_::Switch, public Parented<VoipStack> {
- public:
-  void write_state(bool state) override { this->parent_->set_conference_ring(state); }
-};
-
 #ifdef USE_ESPHOME_VOIP_STACK_VIDEO
 class VoipStackVideoSendSwitch : public switch_::Switch,
                                  public Parented<VoipStack> {
@@ -1399,26 +1355,9 @@ class VoipStackMicGain : public number::Number, public Parented<VoipStack> {
 #endif
 
 #ifdef USE_TEXT
-class VoipStackGroupsText : public text::Text, public Parented<VoipStack> {
- public:
-  void set_kind(uint8_t kind) { this->kind_ = kind; }
-
+class VoipStackExtensionText : public text::Text, public Parented<VoipStack> {
  protected:
-  void control(const std::string &value) override {
-    if (this->kind_ == 0) {
-      this->parent_->set_ring_groups(value);
-#ifdef USE_ESPHOME_VOIP_STACK_QUEUES
-    } else if (this->kind_ == 3) {
-      this->parent_->set_queues(value);
-#endif
-    } else if (this->kind_ == 1) {
-      this->parent_->set_conference_groups(value);
-    } else {
-      this->parent_->set_extension(value);
-    }
-  }
-
-  uint8_t kind_{0};
+  void control(const std::string &value) override { this->parent_->set_extension(value); }
 };
 #endif
 

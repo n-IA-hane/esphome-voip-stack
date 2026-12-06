@@ -157,27 +157,34 @@ void VoipStack::save_settings_() {
 
 void VoipStack::load_routing_settings_() {
   this->routing_settings_pref_ =
-      global_preferences->make_preference<StoredRoutingSettings>(fnv1_hash("voip_stack_routing_settings"));
+      global_preferences->make_preference<StoredRoutingSettings>(fnv1_hash("voip_stack_extension_settings"));
   StoredRoutingSettings stored;
-  if (this->routing_settings_pref_.load(&stored) && stored.version == ROUTING_SETTINGS_VERSION) {
+  bool migrated = false;
+  bool loaded = this->routing_settings_pref_.load(&stored) && stored.version == ROUTING_SETTINGS_VERSION;
+  if (!loaded) {
+    stored = StoredRoutingSettings{};
+    // Read the old fixed-size record only to preserve the unrelated extension.
+    // Retired membership bytes and their original NVS keys remain untouched.
+    struct LegacyRoutingSettings {
+      uint8_t version;
+      char extension[MAX_EXTENSION_BYTES + 1];
+      uint8_t retired_memberships[482];
+    };
+    static_assert(sizeof(LegacyRoutingSettings) == 516);
+    LegacyRoutingSettings legacy{};
+    auto previous = global_preferences->make_preference<LegacyRoutingSettings>(fnv1_hash("voip_stack_routing_settings"));
+    if (previous.load(&legacy) && legacy.version == 1) {
+      std::memcpy(stored.extension, legacy.extension, sizeof(stored.extension));
+      loaded = true;
+      migrated = true;
+    }
+  }
+  if (loaded) {
     stored.extension[MAX_EXTENSION_BYTES] = '\0';
-    stored.ring_groups[MAX_GROUP_LIST_BYTES] = '\0';
-    stored.conference_groups[MAX_GROUP_LIST_BYTES] = '\0';
     this->set_extension(stored.extension);
-    this->set_ring_groups(stored.ring_groups);
-    this->set_conference_groups(stored.conference_groups);
-    ESP_LOGD(TAG, "Loaded routing identity and groups");
   }
-#ifdef USE_ESPHOME_VOIP_STACK_QUEUES
-  this->queues_settings_pref_ =
-      global_preferences->make_preference<StoredQueuesSettings>(fnv1_hash("voip_stack_queues_settings"));
-  StoredQueuesSettings queues;
-  if (this->queues_settings_pref_.load(&queues)) {
-    queues.queues[MAX_GROUP_LIST_BYTES] = '\0';
-    this->set_queues(queues.queues);
-  }
-#endif
   this->routing_settings_loaded_ = true;
+  if (migrated) this->save_routing_settings_();
 }
 
 void VoipStack::schedule_save_routing_settings_() {
@@ -197,15 +204,8 @@ void VoipStack::save_routing_settings_() {
     dest[bytes] = '\0';
   };
   copy_bounded(stored.extension, sizeof(stored.extension), this->extension_);
-  copy_bounded(stored.ring_groups, sizeof(stored.ring_groups), this->ring_groups_);
-  copy_bounded(stored.conference_groups, sizeof(stored.conference_groups), this->conference_groups_);
   this->routing_settings_pref_.save(&stored);
-#ifdef USE_ESPHOME_VOIP_STACK_QUEUES
-  StoredQueuesSettings queues;
-  copy_bounded(queues.queues, sizeof(queues.queues), this->queues_);
-  this->queues_settings_pref_.save(&queues);
-#endif
-  ESP_LOGD(TAG, "Saved routing identity and groups");
+  ESP_LOGD(TAG, "Saved extension alias");
 }
 
 // === User-facing setters ===

@@ -120,10 +120,6 @@ CONF_STATIC_CONTACTS = "static_contacts"
 CONF_ENTRY = "entry"
 CONF_CONTACT = "contact"
 CONF_EXTENSION = "extension"
-CONF_CONFERENCE_GROUPS = "conference_groups"
-CONF_CONFERENCE_RING = "conference_ring"
-CONF_RING_GROUPS = "ring_groups"
-CONF_QUEUES = "queues"
 CONF_PAGING_AUTO_ANSWER_PEERS = "paging_auto_answer_peers"
 CONF_IP = "ip"
 CONF_PORT = "port"
@@ -183,20 +179,6 @@ def _validate_contact_name(value):
     if not value:
         raise cv.Invalid("must not be empty")
     return value
-
-
-def _validate_group_list(value):
-    value = cv.string(value)
-    if any(ch in value for ch in ("|", ";", "\r", "\n")):
-        raise cv.Invalid("must not contain |, semicolon or newlines")
-    groups = [part.strip() for part in value.split(",") if part.strip()]
-    for group in groups:
-        if len(group.encode("utf-8")) > 32:
-            raise cv.Invalid("each group name must be at most 32 UTF-8 bytes")
-    normalized = ", ".join(groups)
-    if len(normalized.encode("utf-8")) > 240:
-        raise cv.Invalid("group list must be at most 240 UTF-8 bytes")
-    return normalized
 
 
 def resolve_parent_id(config):
@@ -636,10 +618,10 @@ CONFIG_SCHEMA = cv.All(cv.require_esphome_version(2026, 10, 0), ha_integration.p
             _validate_static_contact
         ),
         cv.Optional(CONF_EXTENSION, default=""): _validate_endpoint_label,
-        cv.Optional(CONF_CONFERENCE_GROUPS, default=""): _validate_group_list,
-        cv.Optional(CONF_CONFERENCE_RING, default=False): cv.boolean,
-        cv.Optional(CONF_RING_GROUPS, default=""): _validate_group_list,
-        cv.Optional(CONF_QUEUES): _validate_group_list,
+        **{cv.Optional(field): cv.invalid(
+            "Group memberships and conference ringing are configured on the phone account in Home Assistant. "
+            "Remove firmware group declarations."
+        ) for field in ("ring_groups", "queues", "conference_groups", "conference_ring")},
         cv.Optional(CONF_PAGING_AUTO_ANSWER_PEERS, default=[]): cv.ensure_list(cv.ipv4address),
         # A normal SIP destination, independent of directory provider or UI.
         cv.Optional(CONF_INITIAL_CONTACT, default=""): lambda value: registration.bounded(cv.string(value).strip(), 2048),
@@ -814,8 +796,6 @@ def _final_validate(config):
                 "the SIP/RTP tasks call Wi-Fi/lwIP code while flash cache can be disabled. "
                 "Keep task stacks in internal RAM on ESP32; ESP32-S3/P4 are supported."
             )
-    if config.get(CONF_CONFERENCE_RING, False) and not str(config.get(CONF_CONFERENCE_GROUPS, "")).strip():
-        raise cv.Invalid("voip_stack.conference_ring requires conference_groups.")
     if CONF_MICROPHONE in config and CONF_MICROPHONE_SOURCE in config:
         raise cv.Invalid(
             "Use only one of voip_stack.microphone or voip_stack.microphone_source."
@@ -1112,12 +1092,6 @@ async def _add_core_settings(var, config):
                     "CONFIG_ESP_HOSTED_PKT_STATS_INTERVAL_SEC", 5
                 )
     cg.add(var.set_extension(config[CONF_EXTENSION]))
-    cg.add(var.set_conference_groups(config[CONF_CONFERENCE_GROUPS]))
-    cg.add(var.set_conference_ring(config[CONF_CONFERENCE_RING]))
-    cg.add(var.set_ring_groups(config[CONF_RING_GROUPS]))
-    if CONF_QUEUES in config:
-        cg.add_define("USE_ESPHOME_VOIP_STACK_QUEUES")
-        cg.add(var.set_queues(config[CONF_QUEUES]))
     if config[CONF_PAGING_AUTO_ANSWER_PEERS]:
         cg.add_define("USE_ESPHOME_VOIP_PAGING")
         cg.add(var.set_paging_auto_answer_peers([str(ip) for ip in config[CONF_PAGING_AUTO_ANSWER_PEERS]]))

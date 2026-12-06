@@ -19,7 +19,6 @@ CONF_ACTIVE = "active"
 CONF_AUTO_ANSWER = "auto_answer"
 CONF_DND = "dnd"
 CONF_AEC = "aec"
-CONF_CONFERENCE_RING = "conference_ring"
 CONF_VIDEO_SEND = "video_send"
 
 # C++ classes (simple - parent syncs state after boot)
@@ -31,9 +30,6 @@ VoipStackAutoAnswer = voip_stack_ns.class_(
 )
 VoipStackDndSwitch = voip_stack_ns.class_(
     "VoipStackDndSwitch", switch.Switch, cg.Parented.template(VoipStack)
-)
-VoipStackConferenceRingSwitch = voip_stack_ns.class_(
-    "VoipStackConferenceRingSwitch", switch.Switch, cg.Parented.template(VoipStack)
 )
 VoipStackVideoSendSwitch = voip_stack_ns.class_(
     "VoipStackVideoSendSwitch", switch.Switch, cg.Parented.template(VoipStack)
@@ -68,8 +64,8 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_DND): _switch_schema(
             VoipStackDndSwitch, "mdi:minus-circle", entity_category=ENTITY_CATEGORY_CONFIG
         ),
-        cv.Optional(CONF_CONFERENCE_RING): _switch_schema(
-            VoipStackConferenceRingSwitch, "mdi:account-voice", entity_category=ENTITY_CATEGORY_CONFIG
+        cv.Optional("conference_ring"): cv.invalid(
+            "Conference ringing is configured on the phone account in Home Assistant."
         ),
         cv.Optional(CONF_VIDEO_SEND): _switch_schema(
             VoipStackVideoSendSwitch,
@@ -104,12 +100,6 @@ async def to_code(config):
         var = await switch.new_switch(conf)
         cg.add(var.set_parent(parent))
         cg.add(parent.register_dnd_switch(var))
-
-    if CONF_CONFERENCE_RING in config:
-        conf = config[CONF_CONFERENCE_RING]
-        var = await switch.new_switch(conf)
-        cg.add(var.set_parent(parent))
-        cg.add(parent.register_conference_ring_switch(var))
 
     if CONF_VIDEO_SEND in config:
         voip_config = (CORE.config or {}).get("voip_stack")

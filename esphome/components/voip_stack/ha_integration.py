@@ -18,7 +18,7 @@ ACTIONS = {
 # ESPHome device discovery uses the short state entity. SIP Contact and SDP
 # describe routing and media without a private endpoint descriptor.
 ROLES = ("state", "caller", "destination", "last_reason", "contacts")
-TEXT_ROLES = ("extension", "ring_groups", "conference_groups", "queues")
+TEXT_ROLES = ("extension",)
 
 
 def enabled(config):
@@ -29,7 +29,7 @@ def enabled(config):
 
 
 def schema(value):
-    sensors, texts, switches = (import_module(f".{name}", __package__) for name in ("text_sensor", "text", "switch"))
+    sensors, texts = (import_module(f".{name}", __package__) for name in ("text_sensor", "text"))
     if value is False:
         return False
     if value is True:
@@ -41,13 +41,14 @@ def schema(value):
             CONF_ID: f"voip_{role}", CONF_NAME: sensors.TYPES[role][0], "type": role, **conf,
         })
     for role in TEXT_ROLES:
-        fields[cv.Optional(role, default={})] = lambda conf, role=role: False if role == "queues" and conf is False else texts.CONFIG_SCHEMA({
-            CONF_ID: f"voip_{role}", CONF_NAME: texts.TYPES[role][1], "type": role, **conf,
+        fields[cv.Optional(role, default={})] = lambda conf, role=role: texts.CONFIG_SCHEMA({
+            CONF_ID: f"voip_{role}", CONF_NAME: texts.TYPES[role][0], "type": role, **conf,
         })
-    fields[cv.Optional("conference_ring", default={})] = lambda conf: switches.CONFIG_SCHEMA({
-        "conference_ring": {CONF_ID: "voip_conference_ring", CONF_NAME: "VoIP Ring On Conference",
-                            "restore_mode": "RESTORE_DEFAULT_OFF", **conf},
-    })
+    for role in ("ring_groups", "queues", "conference_groups", "conference_ring"):
+        fields[cv.Optional(role)] = cv.invalid(
+            "Group memberships and conference ringing are configured on the phone account in Home Assistant. "
+            "Remove firmware group entities."
+        )
     return cv.Schema(fields)(value)
 
 
@@ -82,15 +83,12 @@ def validate(config, full):
     for item in full.get("text", []):
         if item.get("platform") == "voip_stack" and item.get("type") in TEXT_ROLES:
             raise cv.Invalid("VoIP routing text entities are now managed by ha_integration; remove the old HA package")
-    for item in full.get("switch", []):
-        if item.get("platform") == "voip_stack" and "conference_ring" in item:
-            raise cv.Invalid("VoIP conference_ring is now managed by ha_integration; remove the old HA package")
 
 
 async def to_code(parent, config):
     if config[CONF_HA_INTEGRATION] is False:
         return
-    sensors, texts, switches = (import_module(f".{name}", __package__) for name in ("text_sensor", "text", "switch"))
+    sensors, texts = (import_module(f".{name}", __package__) for name in ("text_sensor", "text"))
     cg.add_define("USE_VOIP_HA_INTEGRATION")
     adapter = cg.new_Pvariable(config["ha_adapter_id"])
     cg.add(adapter.set_parent(parent))
@@ -102,4 +100,3 @@ async def to_code(parent, config):
     for role in TEXT_ROLES:
         if config[CONF_HA_INTEGRATION][role] is not False:
             await texts.to_code(config[CONF_HA_INTEGRATION][role])
-    await switches.to_code(config[CONF_HA_INTEGRATION]["conference_ring"])

@@ -25,44 +25,6 @@ static const char *const TAG = "voip_stack";
 
 namespace {
 
-std::string normalize_group_list(const std::string &value) {
-  static constexpr size_t MAX_GROUP_BYTES = 32;
-  static constexpr size_t MAX_GROUP_LIST_BYTES = 240;
-  std::string out;
-  std::string current;
-  auto flush = [&]() {
-    size_t first = current.find_first_not_of(" \t");
-    size_t last = current.find_last_not_of(" \t");
-    if (first == std::string::npos) {
-      current.clear();
-      return;
-    }
-    std::string group = current.substr(first, last - first + 1);
-    if (group.size() > MAX_GROUP_BYTES) {
-      current.clear();
-      return;
-    }
-    const size_t separator = out.empty() ? 0 : 1;
-    if (out.size() + separator + group.size() > MAX_GROUP_LIST_BYTES) {
-      current.clear();
-      return;
-    }
-    if (separator != 0) out += ",";
-    out += group;
-    current.clear();
-  };
-  for (char ch : value) {
-    if (ch == ',') {
-      flush();
-    } else if (static_cast<unsigned char>(ch) >= 0x20 && static_cast<unsigned char>(ch) != 0x7F &&
-               ch != '|' && ch != ';') {
-      current.push_back(ch);
-    }
-  }
-  flush();
-  return out;
-}
-
 std::string normalize_endpoint_label(const std::string &value) {
   std::string out;
   const std::string trimmed = Phonebook::trim(value);
@@ -839,54 +801,6 @@ void VoipStack::set_extension(const std::string &extension) {
   this->schedule_save_routing_settings_();
 }
 
-void VoipStack::set_ring_groups(const std::string &groups) {
-  const std::string normalized = normalize_group_list(groups);
-  if (normalized == this->ring_groups_) return;
-  this->ring_groups_ = normalized;
-#ifdef USE_TEXT
-  if (this->ring_groups_text_ != nullptr) {
-    this->ring_groups_text_->publish_state(normalized);
-  }
-#endif
-  this->schedule_save_routing_settings_();
-}
-
-#ifdef USE_ESPHOME_VOIP_STACK_QUEUES
-void VoipStack::set_queues(const std::string &queues) {
-  const std::string normalized = normalize_group_list(queues);
-  if (normalized == this->queues_) return;
-  this->queues_ = normalized;
-#ifdef USE_TEXT
-  if (this->queues_text_ != nullptr) this->queues_text_->publish_state(normalized);
-#endif
-  this->schedule_save_routing_settings_();
-}
-#endif
-
-void VoipStack::set_conference_groups(const std::string &groups) {
-  const std::string normalized = normalize_group_list(groups);
-  if (normalized == this->conference_groups_) return;
-  this->conference_groups_ = normalized;
-  if (normalized.empty() && this->conference_ring_) {
-    this->set_conference_ring(false);
-  }
-#ifdef USE_TEXT
-  if (this->conference_groups_text_ != nullptr) {
-    this->conference_groups_text_->publish_state(normalized);
-  }
-#endif
-  this->schedule_save_routing_settings_();
-}
-
-void VoipStack::set_conference_ring(bool enabled) {
-  this->conference_ring_ = enabled && !this->conference_groups_.empty();
-#ifdef USE_SWITCH
-  if (this->conference_ring_switch_ != nullptr) {
-    this->conference_ring_switch_->publish_state(this->conference_ring_);
-  }
-#endif
-}
-
 std::string VoipStack::build_sip_snapshot_string_() const {
   auto field_escape = [](const std::string &in, size_t max_len = 32) -> std::string {
     std::string out;
@@ -1042,27 +956,8 @@ void VoipStack::publish_entity_states() {
   if (this->extension_text_ != nullptr) {
     this->extension_text_->publish_state(this->extension_);
   }
-  if (this->ring_groups_text_ != nullptr) {
-    this->ring_groups_text_->publish_state(this->ring_groups_);
-  }
-#ifdef USE_ESPHOME_VOIP_STACK_QUEUES
-  if (this->queues_text_ != nullptr) this->queues_text_->publish_state(this->queues_);
-#endif
-  if (this->conference_groups_text_ != nullptr) {
-    this->conference_groups_text_->publish_state(this->conference_groups_);
-  }
 #endif
 #ifdef USE_SWITCH
-  if (this->conference_ring_switch_ != nullptr) {
-    if (apply_restore) {
-      auto initial = this->conference_ring_switch_->get_initial_state_with_restore_mode();
-      if (initial.has_value()) {
-        this->conference_ring_ = *initial && !this->conference_groups_.empty();
-      }
-    }
-    this->conference_ring_switch_->publish_state(this->conference_ring_);
-  }
-
   if (this->auto_answer_switch_ != nullptr) {
     if (apply_restore) {
       auto initial = this->auto_answer_switch_->get_initial_state_with_restore_mode();

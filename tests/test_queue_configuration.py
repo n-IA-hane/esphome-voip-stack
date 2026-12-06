@@ -1,4 +1,4 @@
-"""Optional native queue declarations and bounded HA text configuration."""
+"""SIP paging consent remains independent of retired HA group declarations."""
 
 import importlib
 import importlib.util
@@ -7,7 +7,6 @@ import sys
 import re
 import subprocess
 
-import esphome.config_validation as cv
 from esphome.core import CORE
 import pytest
 
@@ -24,36 +23,6 @@ def native(monkeypatch):
     spec.loader.exec_module(module)
     yield module
     CORE.reset()
-
-
-def test_queues_share_group_bounds_and_optional_ha_text(native):
-    assert native._validate_group_list(" Support, 700 ") == "Support, 700"
-    for value in ("a" * 33, "a|b", "a\nb", ",".join(["x" * 32] * 8)):
-        with pytest.raises(cv.Invalid):
-            native._validate_group_list(value)
-    text = importlib.import_module(native.__name__ + ".text")
-    ha = importlib.import_module(native.__name__ + ".ha_integration")
-    assert text.CONFIG_SCHEMA({"type": "queues", "name": "VoIP Queues"})["type"] == "queues"
-    CORE.reset()
-    assert ha.schema({})["queues"]["type"] == "queues"
-    CORE.reset()
-    assert ha.schema({"queues": False})["queues"] is False
-    assert ha.schema(False) is False
-
-
-def test_queue_setter_only_publishes_and_saves_existing_routing_owner():
-    source = (COMPONENT / "voip_stack.cpp").read_text()
-    setter = source.split("void VoipStack::set_queues(", 1)[1].split("\n#endif\n\nvoid", 1)[0]
-    assert "normalize_group_list(queues)" in setter
-    assert "publish_state(normalized)" in setter
-    assert "schedule_save_routing_settings_()" in setter
-    assert "register_account" not in setter and "transport_" not in setter
-    header = (COMPONENT / "voip_stack.h").read_text()
-    assert 'ROUTING_SETTINGS_VERSION = 1' in header
-    assert '#ifdef USE_ESPHOME_VOIP_STACK_QUEUES' in header
-    settings = (COMPONENT / "voip_settings.cpp").read_text()
-    assert 'fnv1_hash("voip_stack_queues_settings")' in settings
-    assert 'fnv1_hash("voip_stack_routing_settings")' in settings
 
 
 def test_paging_auto_answer_requires_explicit_account_consent(native):
