@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef USE_ESP32
+#include "esphome/core/defines.h"
+#endif
+
 #include "rtp_audio_payloads.h"
 
 #if defined(USE_ESPHOME_VOIP_STACK_SPEAKER) || defined(USE_ESPHOME_VOIP_PCM_TX_CONVERSION)

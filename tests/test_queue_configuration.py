@@ -35,6 +35,10 @@ def test_paging_auto_answer_requires_explicit_account_consent(native):
 @pytest.mark.parametrize("paging", [False, True])
 def test_paging_setup_compiles_with_real_base_transport_contract(tmp_path, paging):
     """Compile the actual setup call through its declared transport owner type."""
+    core = tmp_path / "esphome/core"
+    core.mkdir(parents=True)
+    (core / "defines.h").write_text("#pragma once\n" + (
+        "#define USE_ESPHOME_VOIP_PAGING\n" if paging else ""))
     source = (COMPONENT / "voip_stack.cpp").read_text()
     stack_header = (COMPONENT / "voip_stack.h").read_text()
     transport_header = (COMPONENT / "sip_transport.h").read_text()
@@ -65,6 +69,6 @@ class VoipStack {
 }
 '''.replace("DECLARATION", declaration).replace("OWNER", owner).replace("PEERS", peers).replace("SETUP", gate))
     checked = subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter", "-fsyntax-only",
-        "-DUSE_ESP32", *(["-DUSE_ESPHOME_VOIP_PAGING"] if paging else []), "-I", str(ROOT), str(cpp)],
+        "-DUSE_ESP32", "-I", str(tmp_path), "-I", str(ROOT), str(cpp)],
         capture_output=True, text=True, timeout=20)
     assert checked.returncode == 0, checked.stderr
