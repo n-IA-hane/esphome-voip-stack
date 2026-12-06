@@ -96,7 +96,10 @@ int main(int argc,char **argv){
   assert(fcntl(pbx.esp,F_GETFD)>=0);
   if(scenario=="burst-aux"){
    assert(s.call_id_=="registered-call"&&s.media_active_);
-   assert(s.inbound_tcp_flow_.socket<0&&"drained auxiliary control flow must be released");
+   assert(s.inbound_tcp_flow_.socket==auxiliary.esp&&"drained auxiliary flow must retain its bounded idle lease");
+   const auto deadline=s.inbound_tcp_flow_.ingress_deadline.load();
+   clock_ms=deadline;s.handle_tcp_peer_loss_(&s.inbound_tcp_flow_,deadline);
+   assert(s.inbound_tcp_flow_.socket<0&&"expired auxiliary control flow must be released");
   }else{
    char byte;assert(recv(pbx.fd,&byte,1,MSG_PEEK|MSG_DONTWAIT)<0&&(errno==EAGAIN||errno==EWOULDBLOCK));
   }

@@ -68,6 +68,10 @@ int main(int argc,char **argv){
   }else{
    blocked_fd=-1;assert(s.pump_tcp_tx_(s.inbound_tcp_flow_,true));
    expect_status(control,busy?503:486);
+   assert(s.inbound_tcp_flow_.socket==control.esp&&s.inbound_tcp_flow_.tx_pending.empty());
+   const auto deadline=s.inbound_tcp_flow_.ingress_deadline.load();
+   assert(deadline==clock_ms+SIP_TRANSACTION_TIMEOUT_MS);
+   clock_ms=deadline;s.handle_tcp_peer_loss_(&s.inbound_tcp_flow_,deadline);
   }
   assert(s.inbound_tcp_flow_.socket<0&&s.inbound_tcp_flow_.tx_pending.empty());
   assert(s.tcp_flow_.socket==original.esp&&fcntl(original.esp,F_GETFD)>=0);
@@ -80,6 +84,9 @@ int main(int argc,char **argv){
   assert(s.inbound_tcp_flow_.socket==control.esp&&s.tcp_flow_.socket==original.esp);
   control.send_to(s,request(control,"OPTIONS",1,"","probe","","probe"));expect_status(control,486);
   assert(s.call_id_=="original"&&s.media_active_&&s.tcp_flow_.socket==original.esp);
+  assert(s.inbound_tcp_flow_.socket==control.esp);
+  const auto deadline=s.inbound_tcp_flow_.ingress_deadline.load();
+  clock_ms=deadline;s.handle_tcp_peer_loss_(&s.inbound_tcp_flow_,deadline);
   assert(s.inbound_tcp_flow_.socket<0&&fcntl(original.esp,F_GETFD)>=0);
  }else if(scenario=="partial-primary" || scenario=="unread-primary"){
   Peer first(true);s.accept_tcp_client_(first.esp,first.address);

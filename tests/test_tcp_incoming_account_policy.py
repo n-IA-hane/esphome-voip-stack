@@ -72,6 +72,9 @@ int main(int argc,char**argv){
  if(scenario!="accepted"&&scenario!="unknown-user"){
   assert(replies.size()==1&&replies[0].rfind("SIP/2.0 403",0)==0);
   assert(s.call_id_.empty()&&s.active_account_==-1&&s.tcp_flow_.socket==untouched);
+  assert(s.inbound_tcp_flow_.socket==caller.esp&&"rejected INVITE must not change its bounded transport lease");
+  const auto deadline=s.inbound_tcp_flow_.ingress_deadline.load();
+  clock_ms=deadline;s.handle_tcp_peer_loss_(&s.inbound_tcp_flow_,deadline);
   assert(fcntl(options.esp,F_GETFD)>=0&&s.inbound_tcp_flow_.socket<0);
   if(scenario=="wrong-flow")s.registration_flows_[1].socket=-1;
  }else{
