@@ -16,6 +16,7 @@ def write_consumer_includes(folder):
     """Only the ESP allocator boundary is adapted; both string types stay real."""
     core = folder / 'esphome/core'
     core.mkdir(parents=True, exist_ok=True)
+    (core / "defines.h").write_text("#pragma once\n")
     (core / 'helpers.h').write_text('''#pragma once
 #include <cstdlib>
 namespace esphome { template<class T> struct RAMAllocator {

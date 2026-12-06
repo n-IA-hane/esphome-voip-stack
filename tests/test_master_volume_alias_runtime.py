@@ -241,6 +241,7 @@ int main(){
 '''
     core = tmp_path / 'esphome/core'
     core.mkdir(parents=True)
+    (core / "defines.h").write_text("#pragma once\n")
     (core / 'helpers.h').write_text('namespace esphome {struct Mutex {};struct LockGuard {explicit LockGuard(Mutex&){}};}\n')
     cpp = tmp_path / 'playout.cpp'
     cpp.write_text(code)

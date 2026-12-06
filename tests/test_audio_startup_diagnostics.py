@@ -32,6 +32,7 @@ def test_startup_trace_is_optional_and_bound_to_receive_revision(tmp_path, enabl
     cpp = tmp_path / "startup.cpp"
     helper = tmp_path / "esphome/core/helpers.h"
     helper.parent.mkdir(parents=True)
+    (helper.parent / "defines.h").write_text("#pragma once\n")
     helper.write_text(
         "#include <mutex>\nnamespace esphome {using Mutex=std::mutex;"
         "struct LockGuard {std::lock_guard<std::mutex> lock;explicit LockGuard(Mutex&m):lock(m){}};}\n"

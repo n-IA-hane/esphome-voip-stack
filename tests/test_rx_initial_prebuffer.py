@@ -15,6 +15,7 @@ def initial_prebuffer_binary(tmp_path_factory):
     folder = tmp_path_factory.mktemp("rx-initial-prebuffer")
     helper = folder / "esphome/core/helpers.h"
     helper.parent.mkdir(parents=True)
+    (helper.parent / "defines.h").write_text("#pragma once\n")
     helper.write_text(
         "namespace esphome {struct Mutex {};"
         "struct LockGuard {explicit LockGuard(Mutex&){}};}\n"

@@ -141,10 +141,13 @@ int main(){
     if producer == 'mic-first':
         order.reverse()
     source.write_text(source.read_text().replace('WORKER_ORDER', ';'.join(order)))
+    core = tmp_path / 'esphome/core'
+    core.mkdir(parents=True)
+    (core / 'defines.h').write_text('#pragma once\n')
     binary = tmp_path/'pending' 
     flags = ['-DUSE_ESPHOME_VOIP_STACK_AUDIO_DEBUG'] if enabled else []
     built = subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-Wno-unused-parameter','-pthread',
-        '-DUSE_ESP32','-DUSE_ESPHOME_VOIP_STACK_MIC',*flags,'-I',str(COMPONENT),str(source),'-o',str(binary)],capture_output=True,text=True)
+        '-DUSE_ESP32','-DUSE_ESPHOME_VOIP_STACK_MIC',*flags,'-I',str(tmp_path),'-I',str(COMPONENT),str(source),'-o',str(binary)],capture_output=True,text=True)
     assert built.returncode == 0, built.stderr
     run = subprocess.run(['bash','-c','ulimit -c 0; exec "$1"','bash',str(binary)],capture_output=True,text=True,timeout=3)
     assert run.returncode == 0, run.stderr

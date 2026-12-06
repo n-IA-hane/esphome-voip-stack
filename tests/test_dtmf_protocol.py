@@ -14,6 +14,7 @@ def dtmf_binary(tmp_path_factory):
     folder = tmp_path_factory.mktemp("dtmf-protocol")
     helper = folder / "esphome/core/helpers.h"
     helper.parent.mkdir(parents=True)
+    (helper.parent / "defines.h").write_text("#pragma once\n")
     helper.write_text('#pragma once\nnamespace esphome { using Mutex=std::mutex; using LockGuard=::LockGuard; }\n')
     cpp = folder / "dtmf.cpp"
     code = r'''

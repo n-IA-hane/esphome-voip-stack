@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_steady_packets_do_not_repeat_startup_prefetch(tmp_path):
     helper = tmp_path / 'esphome/core/helpers.h'
     helper.parent.mkdir(parents=True)
+    (helper.parent / "defines.h").write_text("#pragma once\n")
     helper.write_text('namespace esphome { struct Mutex {}; struct LockGuard { explicit LockGuard(Mutex &) {} }; }\n')
     source = tmp_path / 'jitter.cpp'
     source.write_text(r'''

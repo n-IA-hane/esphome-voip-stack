@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_discard_accounting_counts_frames_not_window_moves(tmp_path):
     helpers = tmp_path / 'esphome/core/helpers.h'
     helpers.parent.mkdir(parents=True)
+    (helpers.parent / "defines.h").write_text("#pragma once\n")
     helpers.write_text('namespace esphome { struct Mutex {}; struct LockGuard { explicit LockGuard(Mutex &) {} }; }\n')
     source = tmp_path / 'discard.cpp'
     source.write_text(r'''

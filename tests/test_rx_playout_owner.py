@@ -133,6 +133,7 @@ def build_owner(folder, *, baseline_burst=False):
     folder.mkdir(parents=True, exist_ok=True)
     helper = folder / "esphome/core/helpers.h"
     helper.parent.mkdir(parents=True, exist_ok=True)
+    (helper.parent / "defines.h").write_text("#pragma once\n")
     helper.write_text("namespace esphome {struct Mutex {};struct LockGuard {explicit LockGuard(Mutex&){}};}\n")
     source = folder / "owner.cpp"
     source.write_text(owner_source(baseline_burst=baseline_burst))

@@ -14,6 +14,7 @@ def tx_pcm_stride(tmp_path_factory):
     folder = tmp_path_factory.mktemp("tx-pcm-stride")
     include = folder / "include"
     files = {
+        "esphome/core/defines.h": "#pragma once\n",
         "esp_heap_caps.h": "#pragma once\n#include <cstdlib>\n#define MALLOC_CAP_8BIT 1\n#define MALLOC_CAP_INTERNAL 2\n#define MALLOC_CAP_SPIRAM 4\ninline void*heap_caps_malloc(size_t n,unsigned){return std::malloc(n);}\ninline void heap_caps_free(void*p){std::free(p);}\n",
         "esp_memory_utils.h": "#pragma once\ninline bool esp_ptr_internal(const void*){return true;}\n",
         "esphome/core/log.h": "#pragma once\n#define ESPHOME_LOG_TAG(name, tag) [[maybe_unused]] static constexpr const char *const name = tag\n#define ESP_LOGD(...) ((void)0)\n#define ESP_LOGI(...) ((void)0)\n#define ESP_LOGW(...) ((void)0)\n#define ESP_LOGE(...) ((void)0)\n",

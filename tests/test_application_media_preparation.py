@@ -126,6 +126,7 @@ int main(){
 '''
     helper = tmp_path / "esphome/core/helpers.h"
     helper.parent.mkdir(parents=True)
+    (helper.parent / "defines.h").write_text("#pragma once\n")
     helper.write_text("namespace esphome {struct Mutex {};struct LockGuard {explicit LockGuard(Mutex&){}};}\n")
     cpp = tmp_path / "application.cpp"
     cpp.write_text(source)

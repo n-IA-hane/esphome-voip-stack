@@ -19,6 +19,7 @@ def test_first_enqueue_notifies_without_entering_console(tmp_path):
     methods = method(audio, 'void VoipStack::debug_rx_startup_event_(') + '\n' + method(audio, 'void VoipStack::enqueue_rx_frame_(')
     helper = tmp_path / 'esphome/core/helpers.h'
     helper.parent.mkdir(parents=True)
+    (helper.parent / "defines.h").write_text("#pragma once\n")
     helper.write_text('#include <mutex>\nnamespace esphome {using Mutex=std::mutex;struct LockGuard{std::lock_guard<std::mutex>l;LockGuard(Mutex&m):l(m){}};}\n')
     source = tmp_path / 'worker.cpp'
     source.write_text(r'''

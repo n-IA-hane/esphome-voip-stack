@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_rtp_fault_sequences_preserve_samples_and_recover(tmp_path):
     helper = tmp_path / "esphome/core/helpers.h"
     helper.parent.mkdir(parents=True)
+    (helper.parent / "defines.h").write_text("#pragma once\n")
     helper.write_text(
         "namespace esphome { struct Mutex {}; struct LockGuard { explicit LockGuard(Mutex &) {} }; }\n"
     )

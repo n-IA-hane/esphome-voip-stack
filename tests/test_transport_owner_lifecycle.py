@@ -79,7 +79,7 @@ inline BaseType_t xQueueReceive(QueueHandle_t queue,void *value,unsigned){std::l
     ):
         header = tmp_path / name
         header.parent.mkdir(parents=True, exist_ok=True)
-        header.write_text('#include "transport_host_sdk.h"\n')
+        header.write_text('#pragma once\n' if name == 'esphome/core/defines.h' else '#include "transport_host_sdk.h"\n')
     if registration:
         for name in ("lwip/dns.h", "lwip/tcpip.h", "mbedtls/md.h"):
             header = tmp_path / name

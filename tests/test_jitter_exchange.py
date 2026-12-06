@@ -14,6 +14,7 @@ def build_exchange(folder, source):
     folder.mkdir(parents=True, exist_ok=True)
     helper = folder / "esphome/core/helpers.h"
     helper.parent.mkdir(parents=True)
+    (helper.parent / "defines.h").write_text("#pragma once\n")
     helper.write_text(
         "#pragma once\n#include <mutex>\n"
         "namespace esphome {using Mutex=std::mutex;struct LockGuard {"
