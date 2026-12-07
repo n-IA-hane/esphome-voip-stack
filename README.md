@@ -1,21 +1,167 @@
 # ESPHome VoIP Stack
 
-**ESPHome 2026.10.0 or newer is required.**
+**Turn your ESP32 into a standard SIP VoIP phone, with an optional camera and
+video display. Call another ESP directly, register with a SIP PBX, or use
+VoIP Stack for Home Assistant as your PBX. Home Assistant is optional.**
 
-Use the official ESPHome audio, mixer, resampler, media player, Voice Assistant,
-Micro Wake Word and OTA components. VoIP Stack does not require replacement
-providers for those components. Audio Stack and Runtime Controller remain
-optional external components for configurations that use them.
+Use the device's microphone and speaker for two-way calls, a door phone, a
+paging speaker or a listening endpoint. Add video only when the hardware and
+selected camera/renderer support it. The same firmware can also run Voice
+Assistant, Micro Wake Word and music playback through ESPHome's audio interfaces.
+
+![N-IA-Hane calls his skeletal cyborg companion using an ESP videophone. Gothic comic panels explain direct ESP-to-ESP calls and optional SIP PBX connections to desk phones and mobile clients, with BLF, multiple accounts and coexisting Assist, wake word and music.](docs/images/voip-stack-overview.png)
 
 *Developed and maintained by n-IA-hane, with community contributions and support. [❤️ Sponsor the project](https://github.com/sponsors/n-IA-hane)*
 
-Stable release: [2026.11.0](https://github.com/n-IA-hane/esphome-voip-stack/releases/tag/v2026.11.0).
-See the [changes since 2026.10.1](CHANGELOG.md) and the
-[upgrade steps](#codec-schema-migration).
+**Works with the default official ESPHome audio components.** Audio Stack is
+**recommended for shared audio hardware and optional AEC/AFE**, but is not
+required for SIP calls. VoIP Stack uses ordinary `microphone` and `speaker`
+interfaces; it does not replace ESPHome's audio, mixer, resampler, media player,
+Voice Assistant, Micro Wake Word or OTA components.
 
-A native SIP phone component for ESPHome. `voip_stack` turns an ESP32 device into a real SIP endpoint: SIP signaling over UDP or TCP, SDP offer/answer, RTP media, a local phonebook and dial plan, explicit per-direction PCM negotiation, and a full set of ESPHome entities, triggers, actions and conditions on top.
+[Releases](https://github.com/n-IA-hane/esphome-voip-stack/releases)
+| [2026.11.0 release](https://github.com/n-IA-hane/esphome-voip-stack/releases/tag/v2026.11.0)
+| [Changelog](CHANGELOG.md)
+| [Upgrade steps](#codec-schema-migration)
 
-It binds to standard ESPHome `microphone` and `speaker` components, so the audio source can be anything from a bare I2S MEMS microphone to the echo-cancelled output of [`esphome-audio-stack`](https://github.com/n-IA-hane/esphome-audio-stack). The component is a complete SIP phone on its own; the optional Home Assistant integration from [`esphome-intercom`](https://github.com/n-IA-hane/esphome-intercom) adds central phonebook management, call routing, a softphone/B2BUA and a Lovelace card on top of the same devices.
+VoIP Stack requires ESPHome **2026.10.0 or newer** and ESP-IDF. The Audio Stack
+AEC example below requires **2026.11.0 or newer**, a supported S3/P4 and PSRAM.
+Choose microphone, amplifier, codec and display pins for your actual board.
+
+## Choose your calling path
+
+| You want to | Use | Home Assistant required? |
+| --- | --- | --- |
+| Call between two ESPs on the LAN, like a hands-free walkie-talkie | Static contacts and direct SIP | No |
+| Make the ESP an extension of your existing phone system | One or more SIP registration accounts | No |
+| Share accounts, routing, a directory and HA cards or automations | [VoIP Stack for Home Assistant](https://github.com/n-IA-hane/esphome-intercom) as the SIP PBX | Yes, for those HA features |
+| Add calls to an Assist or music device | Existing audio endpoints, optionally Audio Stack with AEC/AFE | Only if the selected application needs it |
+
+Start with [official ESPHome audio](#standalone-native-esphome-audio) or the
+[Audio Stack + AEC example](#audio-stack-with-echo-cancellation-aec), then choose
+[PBX registration](#register-with-a-sip-pbx) or
+[direct ESP-to-ESP calling](#direct-esp-to-esp-calls). For a complete supported
+board configuration, use the [maintained device profiles](https://github.com/n-IA-hane/esphome-intercom/tree/dev/yamls)
+and keep that board's wiring and audio backend.
+
+## Register with a SIP PBX
+
+The ESP is the SIP phone. Your PBX supplies its account and routes calls to
+extensions, groups or external numbers. The PBX can be VoIP Stack for Home
+Assistant or another compatible SIP system. No HA adapter is needed for an
+external PBX.
+
+Merge this fragment into the **one** `voip_stack` block that already declares
+your microphone/speaker and `audio.codecs`. Use credentials and a registrar
+from your PBX. This is connection configuration, not a complete board YAML.
+
+```yaml
+voip_stack:
+  id: phone
+  ha_integration: false
+  registration:
+    default_line: office
+    accounts:
+      - account_id: office
+        registrar: pbx.example.org
+        username: "101"
+        password: !secret office_sip_password
+        transport: tcp
+
+button:
+  - platform: template
+    name: Call reception
+    on_press:
+      - voip_stack.start_call_on_line:
+          id: phone
+          line: office
+          target: "102"
+```
+
+A successful registration lets the PBX call extension `101`; the button calls
+`102` through the same account. Answer or hang up with your existing phone
+controls or the `voip_stack.answer_call` and `voip_stack.stop` actions.
+UDP and TCP signaling are supported; RTP audio/video still use UDP. Select
+codecs that both the ESP and PBX support. [PCM, G.722 and Opus](#codec-profiles-and-media-route)
+have different hardware and format limits.
+
+### Two accounts on one phone
+
+Replace the previous `registration` block with this one to keep independent
+registrations. `account_id` is the local line name used by actions; it need not
+match the SIP username. The default pool holds two accounts and can be set to
+at most four. The phone still handles one conversation at a time.
+
+```yaml
+voip_stack:
+  registration:
+    max_accounts: 2
+    default_line: office
+    accounts:
+      - account_id: office
+        registrar: pbx.example.org
+        username: "101"
+        password: !secret office_sip_password
+        transport: tcp
+      - account_id: workshop
+        registrar: 192.0.2.20
+        username: "201"
+        password: !secret workshop_sip_password
+        transport: udp
+```
+
+Use `line: workshop` in `voip_stack.start_call_on_line` for an individual call,
+or `voip_stack.select_line` for subsequent calls. Selecting another line does
+not move an active conversation. Optional HA auto-enrollment can coexist with
+manual PBX accounts; its managed `ha` account consumes one slot in the same
+pool. See the [registration reference](esphome/components/voip_stack/REGISTRATION.md)
+for authentication, provisioning and saved account overrides.
+
+## BLF, presence and mailbox status
+
+A supporting PBX can publish whether another extension is ringing or busy
+through standard **BLF** (`dialog` subscriptions), and optional online presence
+through the SIP `presence` package. These are server-provided observations;
+a direct static contact alone does not provide BLF.
+
+For example, extend an existing `office` registration with this fragment.
+`192.0.2.10` represents the PBX address: replace it with your actual PBX IP.
+The contact's route `102` and `account_id` keep dialing and monitoring on the
+same registered line.
+
+```yaml
+voip_stack:
+  blf:
+    account_id: office
+    watch_contacts: true
+    presence: true
+    max_subscriptions: 16
+  static_contacts:
+    - name: Reception
+      ip: 192.0.2.10
+      route: "102"
+      contact_id: reception-102
+      kind: sip_account
+      account_id: office
+  on_blf_state:
+    then:
+      - lambda: |-
+          ESP_LOGI("phone_status", "%s on %s: %s, available=%s",
+                   contact_id.c_str(), account_id.c_str(), state.c_str(),
+                   available ? "true" : "false");
+```
+
+Use `get_contact_blf(contact_id, account_id)` from your display code to show
+that same state, or react to `on_blf_state` in an ESPHome automation. The PBX
+must authorize and support the relevant subscriptions. An unavailable or
+expired subscription is not proof that the remote phone is idle. Leave BLF
+out on a device that has no use for remote extension state.
+
+Optional `registration.message_waiting: true` enables per-account voicemail
+message counts. It requires PBX support for `message-summary`; listening to
+messages is an ordinary SIP call, not a recording downloaded by MWI.
+The [LDAP directory](docs/LDAP_DIRECTORY.md) can populate contacts and their
+monitoring metadata without hard-coding every extension.
 
 ## One VoIP stack per ESP
 
@@ -28,7 +174,9 @@ must be kept where needed.
 
 ## What this is
 
-ESPHome has excellent building blocks for voice devices, but no native way to make two devices call each other or carry a two-way conversation with a phone, PBX extension, Home Assistant dashboard, or another ESP. `voip_stack` fills that layer with the protocol the rest of the telephony world already speaks: SIP for call control, SDP for capability negotiation, RTP for media.
+VoIP Stack supplies SIP call control, SDP capability negotiation and RTP media.
+The microphone/speaker components continue to own the hardware; one phone
+runtime owns signaling, media negotiation, contacts and call cleanup.
 
 ```text
    ESPHome microphone / microphone_source        ESPHome speaker
@@ -51,9 +199,11 @@ ESPHome has excellent building blocks for voice devices, but no native way to ma
 
 Two scope decisions shape the component:
 
-**`voip_stack` does not own audio hardware or echo cancellation.** It consumes microphone and speaker interfaces. When software AEC/AFE is needed, [`esp_audio_stack`](https://github.com/n-IA-hane/esphome-audio-stack) owns the audio graph and hands `voip_stack` a clean post-processor microphone. Legacy processing options on `voip_stack` are intentionally gone.
+**Audio hardware and echo cancellation stay with their audio components.** It consumes microphone and speaker interfaces. When software AEC/AFE is needed, [`esp_audio_stack`](https://github.com/n-IA-hane/esphome-audio-stack) owns the audio graph and hands `voip_stack` a clean post-processor microphone. Legacy processing options on `voip_stack` are intentionally gone.
 
-**Direct SIP and optional PBX accounts.** ESP devices can call each other and Home Assistant directly. An optional `registration` block adds bounded PBX accounts using the same SIP and media owners. Provider trunks and central routing remain available through Home Assistant.
+**Direct SIP and optional PBX accounts.** Two ESPs can call directly without a
+server. Registered calls use the selected PBX account and that PBX's routing.
+VoIP Stack for Home Assistant is one optional PBX and management integration.
 
 ## What it gives you
 
@@ -69,11 +219,14 @@ Two scope decisions shape the component:
 
 Mic-only and speaker-only are not degraded modes. They exist for paging speakers, monitor devices, split installations, and hardware that physically has one direction.
 
-**Explicit per-direction PCM negotiation.** TX and RX formats are declared independently: sample rate from 8000 to 48000 Hz, RTP-mappable PCM format `s16le`/`s24le`/`s24le_in_s32`, 1 or 2 channels, packet time 10/16/20/32 ms. Devices advertise their real capabilities instead of pretending everything is 8 kHz telephony audio.
+**Explicit per-direction PCM negotiation.** TX and RX formats are declared independently: sample rate from 8000 to 48000 Hz, RTP-mappable PCM format `s16le`/`s24le`/`s24le_in_s32`, 1 or 2 channels, packet time 10/16/20/32 ms. Devices advertise their declared media capabilities.
 
 **Explicit codec declarations.** `audio.codecs` declares each supported codec and its ordered TX/RX formats. Validation checks those PCM boundaries against the microphone and speaker. Maintained packages supply the declarations, so their defaults need no user edits.
 
-**A phonebook that is a dial plan, not a gatekeeper.** Contacts define where outbound calls go. Inbound calls are not rejected just because the caller is unknown; the INVITE carries caller and destination identity, and HA-side resolution handles routed/NAT installs.
+**Local contacts and optional shared directories.** Static contacts work without
+a server. LDAP can supply a PBX directory. Contacts choose outbound routes;
+incoming calls use the selected registered account or an explicit direct-call
+opt-in, independently of whether that caller appears in the phonebook.
 
 **Self-describing devices.** The component publishes text sensors for state, transport, destination, caller, contacts, SIP snapshot and last terminal reason.
 
@@ -110,133 +263,6 @@ H.264 source-only configurations also load the renderer repository's
 provides the pinned H.264 codec dependency, not a renderer instance, LVGL object
 or task. Declare `components: [video_renderer]` in that external source when no
 display renderer is configured. Audio-only builds do not load it.
-
-## Native media discovery and keepalive
-
-An OPTIONS request can read the configured audio capabilities without opening a
-call or acquiring audio hardware. The SDP uses audio port zero and advertises
-the configured codecs and directions. It includes a packet-time hint only when
-all described directions support that value. A busy endpoint replies 486 to an
-out-of-dialog request; a matching in-dialog request replies 200 and preserves
-the call.
-
-Registered accounts query peer capabilities after a new binding. Discovery is
-advisory: calls can start immediately with ordinary SDP, including when OPTIONS
-is rejected or unanswered. Directional-audio support comes from the peer's SDP,
-and expires with the binding. It is never inferred from an account or device
-name. The INVITE answer remains authoritative for rates, payloads and framing.
-
-`registration.keepalive_interval` defaults to `15s`; `0` disables periodic
-OPTIONS. Each ping reuses the registered UDP socket or TCP flow and does not
-renew the binding or use Digest credentials. A matching final reply, including
-401 or 405, proves the signaling flow answered. A timeout or changed observed
-mapping starts a REGISTER refresh. This is ordinary SIP OPTIONS reachability,
-without RFC 5626 outbound negotiation or an RTP NAT keepalive guarantee.
-
-Before sending an original INVITE, the endpoint binds its advertised audio RTP
-port. Final media preparation adopts that socket, retaining packets received
-before the answer. Cancellation, rejection and timeout release it through the
-existing media cleanup barrier. Decoders and audio devices still start only
-after negotiation. Packet times and alternatives come from the declared codec
-lists. Maintained FULL packages prefer 16 kHz/20 ms TX and 48 kHz/10 ms RX.
-
-## Blind audio call transfer
-
-An established audio call over UDP or TCP can receive a blind SIP REFER from a PBX
-or another SIP phone. The ESP calls the supplied IPv4 SIP destination and
-reports the outcome with NOTIFY (`message/sipfrag`). The existing conversation
-continues while the destination rings. A rejection or failed attempt leaves
-that conversation available; a successful answer switches to the new peer.
-
-The transfer reuses the SIP task, SDP negotiation and audio path. During a TCP
-handoff, each dialog owns its own bounded signalling flow; no extra SIP task
-or media engine is started. Completed UDP transactions retain bounded replay
-history; completed reliable transactions do not occupy those replay slots.
-Receive-rate conversion uses the existing PCM converter, prepared before the
-handoff. The established transmit format and speaker format remain unchanged.
-
-This receiver supports **in-dialog blind transfers of UDP or TCP audio calls
-to IPv4 SIP addresses**, including a change of signalling transport. Video
-transfers, unrelated hostname targets and attended-transfer URI headers remain unsupported.
-Unsupported requests are rejected without replacing the current conversation.
-
-The replacement offer retains the active transmit codec and packet time. On
-Spotpear with a 16 kHz microphone, the tested replacement dialog uses L16/16000
-in both directions. Ordinary calls can still negotiate 48 kHz receive and
-16 kHz transmit; that asymmetric combination is not currently offered by the
-REFER replacement path.
-
-A remote BYE ends the original conversation without cancelling an accepted
-transfer. The ESP continues calling the destination and reports the result.
-Hanging up on the ESP itself cancels the pending transfer. A registered transfer
-to its configured account authority reuses that account's SIP Digest handling.
-Other destinations do not inherit its credentials: a 401/407 challenge fails
-that transfer explicitly. A destination failure preserves the original
-conversation only if its caller has not already hung up.
-
-`calling_timeout` is the single application limit for ordinary outgoing calls
-and REFER replacement attempts. A positive value counts from INVITE submission,
-after local media preparation. Entering remote ringing or receiving repeated
-100/180/183 responses never restarts it. At expiry the owner sends CANCEL and,
-for a live REFER subscription, one final `NOTIFY` with status 408. It retains the
-candidate through the terminal SIP exchange. A crossed late answer is ACKed and
-ended with BYE, without replacing the original conversation.
-
-The component has **no built-in outgoing ringing limit**. An omitted
-`calling_timeout` and an explicit `calling_timeout: 0s` both mean unlimited.
-If a peer disappears after a provisional response, that outgoing call or transfer
-can therefore remain pending until the user hangs up. SIP no-response and
-transaction cleanup timers are separate protocol behavior and remain bounded.
-After a configured deadline, a completely silent peer may require up to another
-32 seconds of terminal cleanup before a new call is admitted; the phone does not
-pretend to be idle while its SIP transaction still owns the line.
-
-The maintained Home Assistant firmware packages explicitly supply this user
-configuration, including every public YAML entrypoint:
-
-```yaml
-substitutions:
-  voip_calling_timeout: 120s
-```
-
-Change the substitution to another duration, or `0s` for unlimited ringing.
-Custom YAML users configure `voip_stack.calling_timeout` themselves. Durations
-must fit the wrap-safe millisecond deadline range (at most 2147483647ms).
-`ringing_timeout` now affects **incoming calls only**; it no longer supplies an
-outgoing fallback. Both keys may be omitted independently. For example,
-`calling_timeout: 0s` with `ringing_timeout: 30s` leaves outgoing ringing unlimited
-and declines unanswered incoming calls after 30 seconds. Configurations that
-previously used only a positive `ringing_timeout` receive specific migration
-guidance to set `calling_timeout` explicitly.
-
-The P4 phone package retains its 30-second incoming limit. Its outgoing limit
-changes from the former inherited 30 seconds to the explicitly configured
-120 seconds. This separation does not change media watchdogs or SIP Timer B,
-which stops expiring once a provisional INVITE response arrives.
-
-REFER event reporting has its own finite lease, as required by
-[RFC 3515 section 3.4](https://www.rfc-editor.org/rfc/rfc3515.html#section-3.4)
-and [RFC 6665 section 4.2.2](https://www.rfc-editor.org/rfc/rfc6665.html#section-4.2.2).
-The first `NOTIFY` advertises the granted interval; subsequent notifications
-report its remaining time. A finite attempt receives its configured duration
-plus the existing SIP terminal completion allowance. An unlimited attempt uses
-a renewable lease of two SIP transaction intervals. The subscriber refreshes
-it with an in-dialog `SUBSCRIBE` for `Event: refer;id=<REFER CSeq>`. Lease expiry
-or `Expires: 0` stops event reporting without cancelling the transfer. Reporting
-a final outcome after unlimited ringing therefore requires a valid subscription;
-subscription refresh never extends a finite calling deadline.
-Accepted subscription refreshes update the dialog's Contact target through the
-existing request-routing owner while preserving the established Route set.
-
-Rebuild the ESP with the updated component to use this behavior.
-Updating the Home Assistant integration alone does not update ESP firmware.
-The Spotpear Ball V2 FULL profile has been checked with Waveshare S3 Audio,
-including an occupied destination, immediate retry and hangup from both ends.
-The TCP-capable candidate was also tested on Spotpear Ball V2 FULL with real HA
-browser phones: all four UDP/TCP combinations, busy and connection-refused
-responses, timeout, caller BYE during transfer, local cancellation, immediate
-redial and parking/retrieval. SIP captures and decoded RTP were checked.
-Other hardware and PBX combinations still need their own runtime tests.
 
 ## Scenarios
 
@@ -278,7 +304,7 @@ When pairing with the audio stack, pull both:
 
 ```yaml
 external_components:
-  - source: github://n-IA-hane/esphome-audio-stack@dev
+  - source: github://n-IA-hane/esphome-audio-stack@main
     components: [esp_audio_stack, esp_aec]
   - source: github://n-IA-hane/esphome-voip-stack@dev
     components: [voip_stack]
@@ -434,9 +460,40 @@ available for offline installations.
 
 ### Standalone native ESPHome audio
 
-Use native ESPHome `microphone` and `speaker` components when the hardware already returns processed audio, or for simple full-duplex tests:
+The official ESPHome I2S microphone and speaker work directly. This complete
+audio section uses separate RX/TX clock buses; GPIOs are examples for an S3,
+not universal board pins. Keep your ESP-IDF, network and board configuration.
+See the [complete native example](examples/native-full-duplex.yaml).
 
 ```yaml
+i2s_audio:
+  - id: rx_i2s
+    i2s_bclk_pin: GPIO12
+    i2s_lrclk_pin: GPIO13
+  - id: tx_i2s
+    i2s_bclk_pin: GPIO9
+    i2s_lrclk_pin: GPIO10
+
+microphone:
+  - platform: i2s_audio
+    id: native_mic
+    adc_type: external
+    i2s_audio_id: rx_i2s
+    i2s_din_pin: GPIO11
+    channel: right
+    sample_rate: 48000
+    bits_per_sample: 32bit
+
+speaker:
+  - platform: i2s_audio
+    id: native_speaker
+    dac_type: external
+    i2s_audio_id: tx_i2s
+    i2s_dout_pin: GPIO14
+    channel: mono
+    sample_rate: 48000
+    bits_per_sample: 16bit
+
 voip_stack:
   id: phone
   microphone_source:
@@ -455,7 +512,7 @@ voip_stack:
 
 Use `microphone_source:` when the ESPHome microphone is wider than the VoIP
 stream and `voip_stack` must select a channel or bit depth. In the example
-above the I2S microphone is 32-bit stereo, while the SIP/RTP TX stream is
+above the I2S microphone selects a 32-bit input channel, while the SIP/RTP TX stream is
 16-bit mono, so `microphone_source` selects one channel and converts the
 sample width before VoIP sends it.
 
@@ -464,26 +521,45 @@ stream you declare in the applicable `audio.codecs[].tx` list. This is the norma
 `esp_audio_stack`, because its microphone platform already publishes the
 post-AEC/AFE clean microphone stream.
 
-### Audio stack facade
+<a id="audio-stack-facade"></a>
 
-This is the maintained path when software AEC/AFE, media player, Voice Assistant, Micro Wake Word or multiple consumers share the backend:
+### Audio Stack with echo cancellation (AEC)
+
+Audio Stack is recommended when calls share hardware with Voice Assistant,
+Micro Wake Word or music, especially when you need software echo reduction.
+It is optional: the native ESPHome audio example above remains supported.
+
+This complete audio section illustrates one I2S microphone and amplifier on an
+S3 with PSRAM. Adapt the GPIOs and left/right microphone selection to your
+board. Audio Stack owns the capture/playback bus. Its speaker output supplies
+the software playback reference to AEC; `clean_mic` publishes the processed
+16 kHz microphone stream to VoIP.
 
 ```yaml
 external_components:
-  - source: github://n-IA-hane/esphome-audio-stack@dev
+  - source: github://n-IA-hane/esphome-audio-stack@main
     components: [esp_audio_stack, esp_aec]
   - source: github://n-IA-hane/esphome-voip-stack@dev
     components: [voip_stack]
 
 esp_aec:
-  id: aec_processor
+  id: call_aec
+  sample_rate: 16000
   mode: sr_low_cost
 
 esp_audio_stack:
-  id: audio_stack
-  processor_id: aec_processor
+  processor_id: call_aec
   sample_rate: 48000
   output_sample_rate: 16000
+  bits_per_sample: 32
+  slot_bit_width: 32
+  rx_slot_mode: stereo
+  mic_channel: left
+  i2s_bclk_pin: GPIO6
+  i2s_lrclk_pin: GPIO7
+  i2s_din_pin: GPIO4
+  i2s_dout_pin: GPIO8
+  aec_reference: ring_buffer
 
 microphone:
   - platform: esp_audio_stack
@@ -492,6 +568,9 @@ microphone:
 speaker:
   - platform: esp_audio_stack
     id: stack_speaker
+    sample_rate: 48000
+    bits_per_sample: 16
+    num_channels: 1
 
 voip_stack:
   id: phone
@@ -502,47 +581,31 @@ voip_stack:
       - codec: pcm
         tx:
           - { sample_rate: 16000, frame_ms: 20 }
-          - { sample_rate: 16000, frame_ms: 10 }
           - { sample_rate: 48000, frame_ms: 10 }
         rx:
           - { sample_rate: 48000, frame_ms: 10 }
-          - { sample_rate: 48000, frame_ms: 20 }
           - { sample_rate: 16000, frame_ms: 20 }
-          - { sample_rate: 16000, frame_ms: 10 }
 ```
 
-The first TX format matches the 16 kHz microphone stream. The real 48 kHz TX
-alternative lets both RTP mappings work in both directions, while the peer can
-send its preferred 48 kHz audio and receive the ESP's preferred 16 kHz audio.
-Each receiver chooses its own preferred packet duration.
+The 48 kHz playback and 16 kHz processed microphone are separate contracts.
+The declared alternatives let ordinary SDP negotiate a compatible mapping in
+both directions; VoIP's existing converters bridge the declared local rates.
+AEC reduces the local speaker's echo in microphone capture. Reference routing,
+levels, placement and the finished device still determine the audible result.
 
-Audio Stack currently supports one instance per ESP. Its microphone and speaker
-bind to it automatically; `esp_audio_stack_id` can be omitted.
+Voice Assistant and Micro Wake Word can consume that same processed microphone.
+Use ESPHome's mixer/resampler components when several playback sources share
+the output. Your runtime configuration decides when Assist sessions, wake-word
+listening, music and calls run; adding VoIP does not replace those applications.
 
-
-During a call, the far end hears near-end speech after echo cancellation. Wake word keeps working locally because the same clean stream feeds it.
-
-For the full Espressif AFE pipeline, import `esp_afe` instead of `esp_aec` and
-point `processor_id` at that processor:
-
-```yaml
-external_components:
-  - source: github://n-IA-hane/esphome-audio-stack@dev
-    components: [esp_audio_stack, esp_afe]
-  - source: github://n-IA-hane/esphome-voip-stack@dev
-    components: [voip_stack]
-
-esp_afe:
-  id: afe_processor
-  type: fd
-  mode: high_perf
-
-esp_audio_stack:
-  id: audio_stack
-  processor_id: afe_processor
-  sample_rate: 48000
-  output_sample_rate: 16000
-```
+For full configurations and hardware alternatives, see the
+[Audio Stack AEC example](https://github.com/n-IA-hane/esphome-audio-stack/blob/main/examples/02-esp-audio-stack-aec.yaml),
+[codec-free dual-microphone example](https://github.com/n-IA-hane/esphome-audio-stack/blob/main/examples/05-stereo-i2s-downmix.yaml)
+and [audio setup guide](https://github.com/n-IA-hane/esphome-audio-stack#choose-a-complete-device-or-a-custom-audio-path).
+For the full speech front end, use `esp_afe` instead of `esp_aec` and point the
+same `esp_audio_stack.processor_id` at it; see the
+[complete AFE example](https://github.com/n-IA-hane/esphome-audio-stack/blob/main/examples/03-esp-audio-stack-afe.yaml).
+No AEC/AFE processing fields belong inside `voip_stack`.
 
 ### Microphone-only and speaker-only
 
@@ -647,6 +710,133 @@ field. Consequently the accepted maximum is 8000 ms at 8 kHz, 4095 ms at
 current call readiness and queue capacity, not support for every duration.
 HA's own DTMF relay behavior does not extend this firmware API contract.
 
+## Native media discovery and keepalive
+
+An OPTIONS request can read the configured audio capabilities without opening a
+call or acquiring audio hardware. The SDP uses audio port zero and advertises
+the configured codecs and directions. It includes a packet-time hint only when
+all described directions support that value. A busy endpoint replies 486 to an
+out-of-dialog request; a matching in-dialog request replies 200 and preserves
+the call.
+
+Registered accounts query peer capabilities after a new binding. Discovery is
+advisory: calls can start immediately with ordinary SDP, including when OPTIONS
+is rejected or unanswered. Directional-audio support comes from the peer's SDP,
+and expires with the binding. It is never inferred from an account or device
+name. The INVITE answer remains authoritative for rates, payloads and framing.
+
+`registration.keepalive_interval` defaults to `15s`; `0` disables periodic
+OPTIONS. Each ping reuses the registered UDP socket or TCP flow and does not
+renew the binding or use Digest credentials. A matching final reply, including
+401 or 405, proves the signaling flow answered. A timeout or changed observed
+mapping starts a REGISTER refresh. This is ordinary SIP OPTIONS reachability,
+without RFC 5626 outbound negotiation or an RTP NAT keepalive guarantee.
+
+Before sending an original INVITE, the endpoint binds its advertised audio RTP
+port. Final media preparation adopts that socket, retaining packets received
+before the answer. Cancellation, rejection and timeout release it through the
+existing media cleanup barrier. Decoders and audio devices still start only
+after negotiation. Packet times and alternatives come from the declared codec
+lists. Maintained FULL packages prefer 16 kHz/20 ms TX and 48 kHz/10 ms RX.
+
+## Blind audio call transfer
+
+An established audio call over UDP or TCP can receive a blind SIP REFER from a PBX
+or another SIP phone. The ESP calls the supplied IPv4 SIP destination and
+reports the outcome with NOTIFY (`message/sipfrag`). The existing conversation
+continues while the destination rings. A rejection or failed attempt leaves
+that conversation available; a successful answer switches to the new peer.
+
+The transfer reuses the SIP task, SDP negotiation and audio path. During a TCP
+handoff, each dialog owns its own bounded signalling flow; no extra SIP task
+or media engine is started. Completed UDP transactions retain bounded replay
+history; completed reliable transactions do not occupy those replay slots.
+Receive-rate conversion uses the existing PCM converter, prepared before the
+handoff. The established transmit format and speaker format remain unchanged.
+
+This receiver supports **in-dialog blind transfers of UDP or TCP audio calls
+to IPv4 SIP addresses**, including a change of signalling transport. Video
+transfers, unrelated hostname targets and attended-transfer URI headers remain unsupported.
+Unsupported requests are rejected without replacing the current conversation.
+
+The replacement offer retains the active transmit codec and packet time. On
+Spotpear with a 16 kHz microphone, the tested replacement dialog uses L16/16000
+in both directions. Ordinary calls can still negotiate 48 kHz receive and
+16 kHz transmit; that asymmetric combination is not currently offered by the
+REFER replacement path.
+
+A remote BYE ends the original conversation without cancelling an accepted
+transfer. The ESP continues calling the destination and reports the result.
+Hanging up on the ESP itself cancels the pending transfer. A registered transfer
+to its configured account authority reuses that account's SIP Digest handling.
+Other destinations do not inherit its credentials: a 401/407 challenge fails
+that transfer explicitly. A destination failure preserves the original
+conversation only if its caller has not already hung up.
+
+`calling_timeout` is the single application limit for ordinary outgoing calls
+and REFER replacement attempts. A positive value counts from INVITE submission,
+after local media preparation. Entering remote ringing or receiving repeated
+100/180/183 responses never restarts it. At expiry the owner sends CANCEL and,
+for a live REFER subscription, one final `NOTIFY` with status 408. It retains the
+candidate through the terminal SIP exchange. A crossed late answer is ACKed and
+ended with BYE, without replacing the original conversation.
+
+The component has **no built-in outgoing ringing limit**. An omitted
+`calling_timeout` and an explicit `calling_timeout: 0s` both mean unlimited.
+If a peer disappears after a provisional response, that outgoing call or transfer
+can therefore remain pending until the user hangs up. SIP no-response and
+transaction cleanup timers are separate protocol behavior and remain bounded.
+After a configured deadline, a completely silent peer may require up to another
+32 seconds of terminal cleanup before a new call is admitted; the phone does not
+pretend to be idle while its SIP transaction still owns the line.
+
+The maintained Home Assistant firmware packages explicitly supply this user
+configuration, including every public YAML entrypoint:
+
+```yaml
+substitutions:
+  voip_calling_timeout: 120s
+```
+
+Change the substitution to another duration, or `0s` for unlimited ringing.
+Custom YAML users configure `voip_stack.calling_timeout` themselves. Durations
+must fit the wrap-safe millisecond deadline range (at most 2147483647ms).
+`ringing_timeout` now affects **incoming calls only**; it no longer supplies an
+outgoing fallback. Both keys may be omitted independently. For example,
+`calling_timeout: 0s` with `ringing_timeout: 30s` leaves outgoing ringing unlimited
+and declines unanswered incoming calls after 30 seconds. Configurations that
+previously used only a positive `ringing_timeout` receive specific migration
+guidance to set `calling_timeout` explicitly.
+
+The P4 phone package retains its 30-second incoming limit. Its outgoing limit
+changes from the former inherited 30 seconds to the explicitly configured
+120 seconds. This separation does not change media watchdogs or SIP Timer B,
+which stops expiring once a provisional INVITE response arrives.
+
+REFER event reporting has its own finite lease, as required by
+[RFC 3515 section 3.4](https://www.rfc-editor.org/rfc/rfc3515.html#section-3.4)
+and [RFC 6665 section 4.2.2](https://www.rfc-editor.org/rfc/rfc6665.html#section-4.2.2).
+The first `NOTIFY` advertises the granted interval; subsequent notifications
+report its remaining time. A finite attempt receives its configured duration
+plus the existing SIP terminal completion allowance. An unlimited attempt uses
+a renewable lease of two SIP transaction intervals. The subscriber refreshes
+it with an in-dialog `SUBSCRIBE` for `Event: refer;id=<REFER CSeq>`. Lease expiry
+or `Expires: 0` stops event reporting without cancelling the transfer. Reporting
+a final outcome after unlimited ringing therefore requires a valid subscription;
+subscription refresh never extends a finite calling deadline.
+Accepted subscription refreshes update the dialog's Contact target through the
+existing request-routing owner while preserving the established Route set.
+
+Rebuild the ESP with the updated component to use this behavior.
+Updating the Home Assistant integration alone does not update ESP firmware.
+The Spotpear Ball V2 FULL profile has been checked with Waveshare S3 Audio,
+including an occupied destination, immediate retry and hangup from both ends.
+The TCP transfer path has also been checked on Spotpear Ball V2 FULL with HA
+browser clients: all four UDP/TCP combinations, busy and connection-refused
+responses, timeout, caller BYE during transfer, local cancellation, immediate
+redial and parking/retrieval. SIP captures and decoded RTP were checked.
+Other hardware and PBX combinations still need their own runtime tests.
+
 ## Phonebook and routing
 
 ```yaml
@@ -659,9 +849,15 @@ voip_stack:
       rtp_port: 40000
       transport: udp
     - name: Front Gate
+      ip: 192.168.1.45
 ```
 
-`name` is required; everything else is optional. Static contacts serve offline installs, diagnostics and direct SIP peers. Normal installs receive the PBX directory through LDAP. Phone records use the literal SIP username in `uid` and the percent-encoded SIP address in `labeledURI`. HA device IDs are provisioning associations.
+Each static contact needs a `name` and an `ip`. Replace these example addresses
+with the phones' actual LAN addresses. Static contacts stay on the ESP and work
+without Home Assistant or a directory server. A PBX with LDAP support can also
+supply a shared directory. Phone records use the literal SIP username in `uid`
+and the percent-encoded SIP address in `labeledURI`. HA device IDs are optional
+provisioning associations, not SIP identities.
 
 Inbound INVITEs carry caller and destination identity. Incoming calls require a
 recognized PBX line by default. To accept calls sent directly to the ESP, enable
@@ -1059,7 +1255,7 @@ Removed options rejected with migration guidance: `processor_id`, `aec_reference
 - RTP media is UDP in both signaling modes and requires UDP reachability.
 - Audio supports explicitly declared PCM and optional G.722/Opus within the
   supported rate/format matrix. Opus is currently admitted only on supported S3
-  VoIP-only profiles; the validator rejects FULL/P4 while qualification is pending.
+  VoIP-only profiles; the validator rejects FULL/P4 Opus configurations.
 - Established calls accept audio hold/resume through re-INVITE with `sendonly`,
   `recvonly`, `inactive` or legacy `c=IN IP4 0.0.0.0`, retaining the existing call and
   media owners and the negotiated codec/RTP mappings. Ordinary inactive streams
@@ -1071,9 +1267,9 @@ Removed options rejected with migration guidance: `processor_id`, `aec_reference
   `488 Not Acceptable Here`. In-dialog codec migration is unsupported. Rejected
   proposals preserve the established dialog and media configuration for a later
   resume or BYE.
-- The phonebook is not an inbound allowlist. Any peer with network reachability
-  may send an INVITE, so plaintext SIP/RTP belongs on a trusted LAN/VPN or
-  behind firewall/SBC policy.
+- Incoming calls require a recognized configured PBX account unless direct
+  calls are explicitly enabled. The phonebook is not an inbound allowlist.
+  Plain SIP/RTP belongs on a trusted LAN/VPN or behind your firewall/SBC policy.
 
 ## Provenance and license
 
@@ -1108,7 +1304,7 @@ stay unchanged. G.722-only configurations keep their native 16 kHz playback.
 Opus PCM accepts 8/12/16/24/48 kHz and 10/20 ms frames. RTP always advertises
 `opus/48000/2`, including mono streams, as required by
 [RFC 7587](https://www.rfc-editor.org/rfc/rfc7587.html#section-7).
-The current validator rejects FULL/P4 Opus; qualification is pending for those profiles.
+The validator rejects FULL/P4 Opus configurations.
 See the [codec guide](https://github.com/n-IA-hane/esphome-intercom/blob/dev/docs/ESP_AUDIO_CODECS.md)
 for declaration, package defaults, resource implications and migration.
 
