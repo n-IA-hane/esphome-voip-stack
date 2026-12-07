@@ -9,7 +9,7 @@ paging speaker or a listening endpoint. Add video only when the hardware and
 selected camera/renderer support it. The same firmware can also run Voice
 Assistant, Micro Wake Word and music playback through ESPHome's audio interfaces.
 
-![A cutaway ESP32 phone shows VoIP Stack connecting a microphone, speaker and optional video. N-IA-Hane speaks in Zalgo to Raven; separate RTP audio paths carry their conversation in both directions. The diagram shows direct ESP-to-ESP calling or an optional SIP PBX, with BLF, multiple accounts and coexisting Assist, wake word and music.](docs/images/voip-stack-overview.png)
+![A cutaway ESP32 phone shows VoIP Stack connecting a microphone, speaker and optional video. N-IA-Hane says "I call, therefore I am" in Zalgo to Raven, who replies "I hear you. Unfortunately."; separate RTP audio paths carry their conversation in both directions. The diagram shows direct ESP-to-ESP calling or an optional SIP PBX, with BLF, multiple accounts and coexisting Assist, wake word and music.](docs/images/voip-stack-overview.png)
 
 *Developed and maintained by n-IA-hane, with community contributions and support. [❤️ Sponsor the project](https://github.com/sponsors/n-IA-hane)*
 
