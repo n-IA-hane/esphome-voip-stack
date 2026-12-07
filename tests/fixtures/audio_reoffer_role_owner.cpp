@@ -33,16 +33,17 @@ struct ReplayPhone : SipTransport {
   }
 };
 
-static uint16_t reserve_udp(int *fd) {
+static uint16_t reserve_udp(int *fd, uint32_t bind_address=INADDR_LOOPBACK) {
   *fd = socket(AF_INET, SOCK_DGRAM, 0); assert(*fd >= 0);
-  sockaddr_in address{}; address.sin_family=AF_INET; address.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
+  sockaddr_in address{}; address.sin_family=AF_INET; address.sin_addr.s_addr=htonl(bind_address);
   assert(bind(*fd,reinterpret_cast<sockaddr*>(&address),sizeof(address))==0);
   socklen_t bytes=sizeof(address); assert(getsockname(*fd,reinterpret_cast<sockaddr*>(&address),&bytes)==0);
   return ntohs(address.sin_port);
 }
 static uint16_t reserve_sip(int *udp, int *tcp) {
-  for(unsigned n=0;n<64;++n){const auto port=reserve_udp(udp);*tcp=socket(AF_INET,SOCK_STREAM,0);assert(*tcp>=0);
-    sockaddr_in address{};address.sin_family=AF_INET;address.sin_addr.s_addr=htonl(INADDR_LOOPBACK);address.sin_port=htons(port);
+  for(unsigned n=0;n<64;++n){const auto port=reserve_udp(udp,INADDR_ANY);*tcp=socket(AF_INET,SOCK_STREAM,0);assert(*tcp>=0);
+    const int reuse=1;assert(setsockopt(*tcp,SOL_SOCKET,SO_REUSEADDR,&reuse,sizeof(reuse))==0);
+    sockaddr_in address{};address.sin_family=AF_INET;address.sin_addr.s_addr=htonl(INADDR_ANY);address.sin_port=htons(port);
     if(bind(*tcp,reinterpret_cast<sockaddr*>(&address),sizeof(address))==0)return port;
     assert(errno==EADDRINUSE);close(*udp);close(*tcp);
   } assert(false);return 0;
