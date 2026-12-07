@@ -20,7 +20,7 @@ interfaces; it does not replace ESPHome's audio, mixer, resampler, media player,
 Voice Assistant, Micro Wake Word or OTA components.
 
 [Releases](https://github.com/n-IA-hane/esphome-voip-stack/releases)
-| [2026.11.0 release](https://github.com/n-IA-hane/esphome-voip-stack/releases/tag/v2026.11.0)
+| [2026.12.0 release](https://github.com/n-IA-hane/esphome-voip-stack/releases/tag/v2026.12.0)
 | [Changelog](CHANGELOG.md)
 | [Upgrade steps](#codec-schema-migration)
 
@@ -41,7 +41,7 @@ Start with [official ESPHome audio](#standalone-native-esphome-audio) or the
 [Audio Stack + AEC example](#audio-stack-with-echo-cancellation-aec), then choose
 [PBX registration](#register-with-a-sip-pbx) or
 [direct ESP-to-ESP calling](#direct-esp-to-esp-calls). For a complete supported
-board configuration, use the [maintained device profiles](https://github.com/n-IA-hane/esphome-intercom/tree/dev/yamls)
+board configuration, use the [maintained device profiles](https://github.com/n-IA-hane/esphome-intercom/tree/main/yamls)
 and keep that board's wiring and audio backend.
 
 ## Register with a SIP PBX
@@ -244,7 +244,7 @@ renderer ID. Native creates the transport adapter automatically:
 
 ```yaml
 external_components:
-  - source: github://n-IA-hane/esphome-video-renderer@dev
+  - source: github://n-IA-hane/esphome-video-renderer@main
     components: [video_renderer, esp_video_renderer]  # or p4_video_renderer
 # Keep the normal renderer/display/LVGL declarations.
 voip_stack:
@@ -256,7 +256,7 @@ voip_stack:
 The P4 renderer component has moved to `esphome-video-renderer`; its renderer ID
 and `attach_video_container` hook are unchanged. For S3 custom configurations,
 remove the old nested renderer `voip:` block and use the renderer ID instead of
-the old sink ID. See the [renderer migration guide](https://github.com/n-IA-hane/esphome-video-renderer/blob/dev/docs/MIGRATION_RENDERER_OWNERSHIP.md).
+the old sink ID. See the [renderer migration guide](https://github.com/n-IA-hane/esphome-video-renderer/blob/main/docs/MIGRATION_RENDERER_OWNERSHIP.md).
 
 H.264 source-only configurations also load the renderer repository's
 `video_renderer` component as a normal build dependency. This common component
@@ -292,7 +292,7 @@ display renderer is configured. Audio-only builds do not load it.
 
 ```yaml
 external_components:
-  - source: github://n-IA-hane/esphome-voip-stack@dev
+  - source: github://n-IA-hane/esphome-voip-stack@main
     components: [voip_stack]
 ```
 
@@ -306,7 +306,7 @@ When pairing with the audio stack, pull both:
 external_components:
   - source: github://n-IA-hane/esphome-audio-stack@main
     components: [esp_audio_stack, esp_aec]
-  - source: github://n-IA-hane/esphome-voip-stack@dev
+  - source: github://n-IA-hane/esphome-voip-stack@main
     components: [voip_stack]
 ```
 
@@ -316,7 +316,7 @@ Custom configurations now declare `audio.codecs` explicitly. Move their primary
 formats and alternatives into each codec's ordered `tx` and `rx` lists. The old
 `audio.tx/rx` and `tx_formats/rx_formats` syntax is rejected. Maintained packages
 already supply the declarations. Follow the
-[migration guide](https://github.com/n-IA-hane/esphome-intercom/blob/dev/docs/ESP_AUDIO_CODECS.md#migrate-an-existing-custom-yaml).
+[migration guide](https://github.com/n-IA-hane/esphome-intercom/blob/main/docs/ESP_AUDIO_CODECS.md#migrate-an-existing-custom-yaml).
 
 ### Earlier upgrades from 2026.10.1
 
@@ -539,7 +539,7 @@ the software playback reference to AEC; `clean_mic` publishes the processed
 external_components:
   - source: github://n-IA-hane/esphome-audio-stack@main
     components: [esp_audio_stack, esp_aec]
-  - source: github://n-IA-hane/esphome-voip-stack@dev
+  - source: github://n-IA-hane/esphome-voip-stack@main
     components: [voip_stack]
 
 esp_aec:
@@ -660,15 +660,15 @@ The RTP task uses 448 additional stack bytes for the larger datagram buffer;
 configured receive/jitter storage follows the largest declared frame. CPU and
 combined internal/PSRAM budgets require representative firmware qualification.
 
-See the [codec and migration guide](https://github.com/n-IA-hane/esphome-intercom/blob/dev/docs/ESP_AUDIO_CODECS.md)
+See the [codec and migration guide](https://github.com/n-IA-hane/esphome-intercom/blob/main/docs/ESP_AUDIO_CODECS.md)
 for complete PCM, G.722 and Opus examples and the distinction between local
 PCM rate and RTP clock rate.
 
 For a conventional PBX account, use optional SIP REGISTER. PCM remains the
 default; declare G.722 alongside it when the PBX permits that codec. See the
-[registration guide](https://github.com/n-IA-hane/esphome-intercom/blob/dev/docs/ESP_REGISTRATION.md)
+[registration guide](https://github.com/n-IA-hane/esphome-intercom/blob/main/docs/ESP_REGISTRATION.md)
 for accounts and the
-[classic PBX guide](https://github.com/n-IA-hane/esphome-intercom/blob/dev/docs/CLASSIC_PBX.md)
+[classic PBX guide](https://github.com/n-IA-hane/esphome-intercom/blob/main/docs/CLASSIC_PBX.md)
 for the separate legacy static L16 examples.
 
 RTP packet sizes are guarded by `udp_max_payload` (default 1200 bytes), enforced at validation.
@@ -991,7 +991,7 @@ account's memberships.
 The native HA adapter remains optional. Existing Call, answer, hangup, Assist,
 phonebook and diagnostic controls keep their normal owners. Membership changes
 in HA require no firmware upload or SIP re-registration. See the
-[HA group and queue guide](https://github.com/n-IA-hane/esphome-intercom/blob/dev/docs/GROUPS_AND_QUEUES.md)
+[HA group and queue guide](https://github.com/n-IA-hane/esphome-intercom/blob/main/docs/GROUPS_AND_QUEUES.md)
 for member selection and queue login/pause BLF keys.
 
 ### Home Assistant inbound routing
@@ -1305,7 +1305,7 @@ Opus PCM accepts 8/12/16/24/48 kHz and 10/20 ms frames. RTP always advertises
 `opus/48000/2`, including mono streams, as required by
 [RFC 7587](https://www.rfc-editor.org/rfc/rfc7587.html#section-7).
 The validator rejects FULL/P4 Opus configurations.
-See the [codec guide](https://github.com/n-IA-hane/esphome-intercom/blob/dev/docs/ESP_AUDIO_CODECS.md)
+See the [codec guide](https://github.com/n-IA-hane/esphome-intercom/blob/main/docs/ESP_AUDIO_CODECS.md)
 for declaration, package defaults, resource implications and migration.
 
 An incoming INVITE without SDP is answered with an offer in the 200 response.
