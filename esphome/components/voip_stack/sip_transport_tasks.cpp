@@ -406,8 +406,9 @@ void SipTransport::rtp_task_() {
       fd_set readfds;
       FD_ZERO(&readfds);
       FD_SET(socket, &readfds);
-      timeval timeout{};
-      timeval *timeout_ptr = nullptr;
+      // A lost socket wake must not strand media cleanup on a silent peer.
+      timeval timeout{0, 200000};
+      timeval *timeout_ptr = &timeout;
 #ifdef USE_ESPHOME_VOIP_DTMF
       const uint32_t dtmf_now = millis();
       DtmfFormat dtmf_tx; uint32_t dtmf_epoch = 0;
@@ -439,8 +440,8 @@ void SipTransport::rtp_task_() {
       }
       if (dtmf_sender.active() || (this->dtmf_queue_ != nullptr && uxQueueMessagesWaiting(this->dtmf_queue_) != 0)) {
         const int32_t remaining = static_cast<int32_t>(dtmf_sender.next() - dtmf_now);
-        timeout.tv_usec = !stable_proposal ? 20000 : remaining > 0 ? remaining * 1000 : 0;
-        timeout_ptr = &timeout;
+        const int32_t wait_us = !stable_proposal ? 20000 : remaining > 0 ? remaining * 1000 : 0;
+        timeout.tv_usec = std::min<int32_t>(200000, wait_us);
       }
 #endif
       const int ready = ::select(socket + 1, &readfds, nullptr, nullptr, timeout_ptr);

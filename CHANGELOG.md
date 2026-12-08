@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Bound the active RTP worker's receive wait to 200 ms so a lost socket wake
+  cannot leave a mic-only call stuck during hangup. Earlier DTMF deadlines
+  remain effective; the worker closes its own socket without relying on UDP
+  shutdown support.
+
 ## 2026.12.0-dev
 
 Changes since stable **2026.11.0**.

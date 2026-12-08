@@ -342,12 +342,10 @@ void SipTransport::wake_rtp_task_() {
     self.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     self.sin_port = htons(this->rtp_port_);
     constexpr uint8_t WAKE_BYTE = 1;
-    if (sendto(socket, &WAKE_BYTE, sizeof(WAKE_BYTE), 0,
-               reinterpret_cast<struct sockaddr *>(&self), sizeof(self)) < 0) {
-      // No periodic timeout is needed: force select() awake and let the RTP
-      // worker close this per-call socket after it has left recv.
-      shutdown(socket, SHUT_RDWR);
-    }
+    // The worker's bounded wait also covers a failed wake. UDP shutdown is
+    // unsupported by lwIP; only the worker owns closing this media socket.
+    (void) sendto(socket, &WAKE_BYTE, sizeof(WAKE_BYTE), 0,
+                  reinterpret_cast<struct sockaddr *>(&self), sizeof(self));
   } else if (this->rtp_task_handle_ != nullptr) {
     // No socket means the task is parked in ulTaskNotifyTake().
     xTaskNotifyGive(this->rtp_task_handle_);
