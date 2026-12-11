@@ -7,7 +7,6 @@ import esphome.config_validation as cv
 from esphome import automation
 from esphome import final_validate as fv
 from esphome.components import esp32
-from esphome.core import CORE
 from esphome.const import CONF_ID
 
 from esphome.components.voip_stack import VoipStack
@@ -111,10 +110,6 @@ def validate_config(config):
         if config.get("account_id") != "ha":
             raise cv.Invalid("managed_by_ha requires account_id: ha")
         config["api_actions"] = True
-    if config["api_actions"]:
-        api = (CORE.raw_config or {}).get("api", {})
-        if api is None or not api.get("custom_services", False):
-            raise cv.Invalid("Native LDAP actions require api: custom_services: true; disable api_actions for standalone use")
     return config
 
 
@@ -153,11 +148,16 @@ CONFIG_SCHEMA = cv.All(cv.require_esphome_version(2026, 10, 0), cv.Schema({
 def final_validate(config):
     from esphome.components import socket
     socket.consume_sockets(1, "ldap_directory")(config)
-    if not config.get("account_id"):
-        return config
     full = fv.full_config.get()
     path = full.get_path_for_id(config["voip_stack_id"])
     parent = full.get_config_for_path(path[:-1])
+    if config["api_actions"]:
+        from esphome.components.voip_stack.ha_integration import action_support
+
+        if not action_support(parent, full):
+            raise cv.Invalid("Native LDAP actions require api: custom_services: true; disable api_actions for standalone use")
+    if not config.get("account_id"):
+        return config
     ha = parent.get("ha_integration") or {}
     if config["managed_by_ha"] and not (isinstance(ha, dict) and ha.get("auto_register")):
         raise cv.Invalid("managed_by_ha requires voip_stack.ha_integration.auto_register: true")

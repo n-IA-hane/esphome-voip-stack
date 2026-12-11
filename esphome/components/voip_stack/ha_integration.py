@@ -1,5 +1,4 @@
 """Native HA surface for a VoIP endpoint, independent of audio and UI profiles."""
-from importlib import import_module
 
 import esphome.codegen as cg
 import esphome.config_validation as cv
@@ -29,13 +28,15 @@ def enabled(config):
 
 
 def schema(value):
-    sensors, texts = (import_module(f".{name}", __package__) for name in ("text_sensor", "text"))
+    from . import text as texts, text_sensor as sensors
+
     if value is False:
         return False
     if value is True:
         value = {}
     fields = {}
     fields[cv.Optional("auto_register", default=False)] = cv.boolean
+    fields[cv.Optional("compile_custom_services", default=False)] = cv.boolean
     for role in ROLES:
         fields[cv.Optional(role, default={})] = lambda conf, role=role: sensors.CONFIG_SCHEMA({
             CONF_ID: f"voip_{role}", CONF_NAME: sensors.TYPES[role][0], "type": role, **conf,
@@ -64,12 +65,27 @@ def prepare(config):
     return config
 
 
+def action_support(config, full):
+    """VoIP and managed LDAP use the same host API, never a second server."""
+    if "api" not in full:
+        return False
+    if full["api"].get("custom_services", False):
+        return True
+    ha = config.get(CONF_HA_INTEGRATION) or {}
+    if not ha.get("compile_custom_services"):
+        return False
+    raw = (CORE.raw_config or {}).get("api") or {}
+    if "custom_services" in raw and not cv.boolean(raw["custom_services"]):
+        raise cv.Invalid("api.custom_services is explicitly disabled by the host")
+    return True
+
+
 def validate(config, full):
     if config[CONF_HA_INTEGRATION] is False:
         return
     if "api" not in full:
         raise cv.Invalid("voip_stack.ha_integration requires api:; use ha_integration: false for standalone SIP")
-    if not full["api"].get("custom_services", False):
+    if not action_support(config, full):
         raise cv.Invalid("Native VoIP actions require api: custom_services: true. No VoIP HA package is needed.")
     for action in full["api"].get("actions", []):
         name = action.get("action", action.get("service", ""))
@@ -88,7 +104,14 @@ def validate(config, full):
 async def to_code(parent, config):
     if config[CONF_HA_INTEGRATION] is False:
         return
-    sensors, texts = (import_module(f".{name}", __package__) for name in ("text_sensor", "text"))
+    from . import text as texts, text_sensor as sensors
+
+    if config[CONF_HA_INTEGRATION]["compile_custom_services"]:
+        # ESPHome 2026.11 api.to_code gates CustomAPIDevice::register_service
+        # on both features. Request them for this build only. The existing
+        # API still owns encryption, authentication, and its own actions.
+        cg.add_define("USE_API_USER_DEFINED_ACTIONS")
+        cg.add_define("USE_API_CUSTOM_SERVICES")
     cg.add_define("USE_VOIP_HA_INTEGRATION")
     adapter = cg.new_Pvariable(config["ha_adapter_id"])
     cg.add(adapter.set_parent(parent))

@@ -102,3 +102,42 @@ ldap_directory:
     assert 'set_managed_by_ha(true)' in main and 'set_account_id("ha")' in main
     assert 'set_registration_accounts(phone_registration_accounts, 1)' in main
     assert '.id = "office"' in main
+
+
+@pytest.mark.parametrize("host_setting", ["", "  custom_services: true\n", "  custom_services: false\n"])
+def test_managed_phone_can_request_native_actions_on_an_existing_api(tmp_path, host_setting):
+    """The host owns the API and its actions, including an explicit opt-out."""
+    text = (ROOT / "tests/minimal_no_text.yaml").read_text()
+    text = text.replace("../esphome/components", str(ROOT / "esphome/components"))
+    text = text.replace("components: [voip_stack]", "components: [voip_stack, ldap_directory, phone_client]")
+    text = text.replace("voip_stack:\n", """voip_stack:
+  ha_integration:
+    auto_register: true
+    compile_custom_services: true
+""")
+    text += f"""
+api:
+{host_setting}  actions:
+    - action: screen_refresh
+      then:
+        - logger.log: refresh
+ldap_directory:
+  id: directory
+  voip_stack_id: phone
+  managed_by_ha: true
+"""
+    path = tmp_path / "host.yaml"
+    path.write_text(text)
+    result = subprocess.run([sys.executable, "-m", "esphome", "compile", str(path), "--only-generate"],
+                            capture_output=True, text=True, timeout=120)
+    if "false" in host_setting:
+        assert result.returncode != 0
+        assert "explicitly disabled" in result.stdout + result.stderr
+        return
+    assert result.returncode == 0, result.stdout + result.stderr
+    main = next(tmp_path.rglob("main.cpp")).read_text()
+    assert "screen_refresh" in main and "VoipHAIntegration" in main and "set_managed_by_ha(true)" in main
+    defines = next(tmp_path.rglob("defines.h")).read_text()
+    for flag in ("USE_API_CUSTOM_SERVICES", "USE_API_USER_DEFINED_ACTIONS", "USE_VOIP_HA_AUTO_REGISTER",
+                 "USE_LDAP_DIRECTORY_API"):
+        assert defines.count(f"#define {flag}\n") == 1

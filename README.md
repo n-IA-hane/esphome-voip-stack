@@ -346,6 +346,12 @@ api:
   custom_services: true
 ```
 
+A package that runs inside a host firmware with its own API can instead
+request native action support with `voip_stack.ha_integration.compile_custom_services: true`.
+This opt-in compiles VoIP actions on the existing ESPHome API. The host
+keeps its encryption settings and actions. An explicit `api.custom_services: false`
+still blocks this configuration.
+
 Keep your microphone and/or speaker configuration. The component works with
 native ESPHome audio as well as Audio Stack. HA integration is enabled when
 API is configured; use `voip_stack.ha_integration: false` for standalone SIP.
