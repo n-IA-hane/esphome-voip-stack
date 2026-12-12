@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Isolate saved SIP accounts between firmware profiles with the optional
+  `registration.storage_profile` setting. Existing installations keep their store.
+
 - Let embedded packages opt into native VoIP and directory actions on
   the host firmware's existing ESPHome API.
 

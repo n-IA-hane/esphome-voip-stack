@@ -9,6 +9,10 @@
 #include "sip_transport.h"
 #include "sip_message.h"
 
+#ifndef VOIP_REGISTRATION_NVS_NAMESPACE
+#define VOIP_REGISTRATION_NVS_NAMESPACE "voip_reg"
+#endif
+
 namespace esphome::voip_stack {
 void VoipStack::dump_registration_memory_() {
   ESP_LOGI("voip_stack.registration", "capacity=%u saved_bytes=%u saved_allocated=%s saved_psram=%s",
@@ -84,7 +88,7 @@ void VoipStack::initialize_registration_() {
     return;
   }
   if (this->registration_nvs_handle_ != 0) nvs_close(this->registration_nvs_handle_);
-  if (nvs_open("voip_reg", NVS_READWRITE, &this->registration_nvs_handle_) != ESP_OK)
+  if (nvs_open(VOIP_REGISTRATION_NVS_NAMESPACE, NVS_READWRITE, &this->registration_nvs_handle_) != ESP_OK)
     this->registration_nvs_handle_ = 0;
   this->load_registration_saved_();
   for (size_t i = 0; i < this->registration_baseline_count_; ++i) {

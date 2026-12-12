@@ -387,6 +387,13 @@ configuration through the existing registration owner. The HA display name
 changes the outgoing caller name while preserving the device's routing identity.
 Disconnecting the native API does not remove the SIP account.
 
+For mutually exclusive firmware profiles on the same device, set
+`registration.storage_profile: pbx` on the alternate profile. This isolates
+saved accounts and removals in a separate NVS namespace. Use 1–6 lowercase
+letters, digits or underscores. Omitting the option keeps the original store.
+Switching back restores the previous profile. It does not erase credentials.
+Reset any obsolete account in its own profile before switching.
+
 Omitting `auto_register`, or setting it to `false`, preserves direct/phonebook
 behavior and optional manual PBX registration. Without a `registration` section,
 the registration engine and its saved-account pool are compiled out. Managed
