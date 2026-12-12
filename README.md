@@ -1237,6 +1237,7 @@ central JSON `set_contacts` service is a separate supported interface.
 | `buffers_in_psram` | `false` | Place VoIP-owned buffers in PSRAM. |
 | `task_stacks_in_psram` | `false` | Place signaling and media-transport task stacks in PSRAM where supported. |
 | `audio_task_stacks_in_psram` | `false` | Independently place the realtime `voip_tx`/`voip_rx` task stacks in PSRAM. |
+| `tx_task_core` | `0` | On dual-core S3 and P4, select `1` to move microphone encoding and transmission away from a busy AFE feed task. Check playback and display deadlines under concurrent load. Receive stays on core 0. |
 | `tx_task_stack_size` | `12288` | Realtime transmit task stack in bytes, minimum 4096. Change only from measured high-water marks. |
 | `rx_task_stack_size` | `12288` | Realtime receive task stack in bytes, minimum 4096. Change only from measured high-water marks. |
 | `video.codec` | required with `video:` | Compile exactly one video backend: `jpeg` or `h264`. |

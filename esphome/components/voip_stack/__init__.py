@@ -39,6 +39,7 @@ CONF_DC_OFFSET_REMOVAL = "dc_offset_removal"
 CONF_TASK_STACKS_IN_PSRAM = "task_stacks_in_psram"
 CONF_AUDIO_TASK_STACKS_IN_PSRAM = "audio_task_stacks_in_psram"
 CONF_TX_TASK_STACK_SIZE = "tx_task_stack_size"
+CONF_TX_TASK_CORE = "tx_task_core"
 CONF_RX_TASK_STACK_SIZE = "rx_task_stack_size"
 CONF_BUFFERS_IN_PSRAM = "buffers_in_psram"
 CONF_SIGNALING_BUFFERS_IN_PSRAM = "signaling_buffers_in_psram"
@@ -672,6 +673,7 @@ CONFIG_SCHEMA = cv.All(cv.require_esphome_version(2026, 12, 0), ha_integration.p
         # Byte sizes for the realtime audio workers. Defaults preserve the
         # historical budget; constrained profiles may reduce them only after
         # measuring task high-water marks under full concurrent load.
+        cv.Optional(CONF_TX_TASK_CORE, default=0): cv.int_range(min=0, max=1),
         cv.Optional(CONF_TX_TASK_STACK_SIZE, default=12288): cv.int_range(
             min=4096, max=32768
         ),
@@ -858,6 +860,15 @@ def _final_validate(config):
     config[CONF_TX_USES_ESP_AUDIO_STACK] = audio_cfg[CONF_TX] is not None and _tx_uses_esp_audio_stack(config)
     tx_fmt = audio_cfg[CONF_TX]
     rx_fmt = audio_cfg[CONF_RX]
+    if config[CONF_TX_TASK_CORE] == 1:
+        if tx_fmt is None:
+            raise cv.Invalid("tx_task_core requires an active microphone TX format")
+        esp32.only_on_variant(
+            supported=[esp32.VARIANT_ESP32S3, esp32.VARIANT_ESP32P4],
+            msg_prefix="voip_stack tx_task_core: 1",
+        )(config)
+        if esp32.user_sdkconfig_bool("CONFIG_FREERTOS_UNICORE"):
+            raise cv.Invalid("tx_task_core: 1 requires dual-core FreeRTOS")
     if tx_fmt is not None:
         _validate_tx_reframe_formats(tx_fmt, audio_cfg[CONF_TX_FORMATS])
 
@@ -1026,6 +1037,8 @@ async def _add_core_settings(var, config):
             config[CONF_AUDIO_TASK_STACKS_IN_PSRAM]
         )
     )
+    if config[CONF_TX_TASK_CORE] == 1:
+        cg.add_define("USE_ESPHOME_VOIP_TX_CORE_1")
     cg.add(var.set_tx_task_stack_size(config[CONF_TX_TASK_STACK_SIZE]))
     cg.add(var.set_rx_task_stack_size(config[CONF_RX_TASK_STACK_SIZE]))
     cg.add(var.set_buffers_in_psram(config[CONF_BUFFERS_IN_PSRAM]))

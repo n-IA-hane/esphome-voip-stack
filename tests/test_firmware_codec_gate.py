@@ -107,3 +107,26 @@ def test_sdk_gate_profiles_generate_both_codec_directions_without_sdk_compile(tm
             assert args[:3] == ["16000", "1", "1"]
             declared[direction].add(int(args[3]))
     assert declared == {"tx": {10, 20}, "rx": {10, 20}}
+
+
+@pytest.mark.parametrize(("core", "unicore", "ok"), [(0, False, True), (1, False, True), (1, True, False), (2, False, False)])
+def test_tx_task_placement(tmp_path, core, unicore, ok):
+    import yaml
+
+    config = yaml.safe_load((ROOT / "tests/g722_duplex_base.yaml").read_text())
+    target = yaml.load((ROOT / "tests/minimal_g722_s3.yaml").read_text(), Loader=yaml.BaseLoader)
+    config.update({k: v for k, v in target.items() if k != "packages"})
+    config["external_components"][0]["source"] = str(ROOT / "esphome/components")
+    config["voip_stack"]["tx_task_core"] = core
+    if unicore:
+        config["esp32"]["framework"]["sdkconfig_options"] = {"CONFIG_FREERTOS_UNICORE": "y"}
+    path = tmp_path / "tx.yaml"
+    path.write_text(yaml.safe_dump(config))
+    r = subprocess.run([sys.executable, "-m", "esphome", "compile", str(path), "--only-generate"],
+                       capture_output=True, text=True, timeout=90)
+    if not ok:
+        assert r.returncode and "tx_task_core" in r.stdout + r.stderr
+        return
+    assert r.returncode == 0, r.stdout + r.stderr
+    defines = next(tmp_path.rglob("src/esphome/core/defines.h")).read_text()
+    assert ("#define USE_ESPHOME_VOIP_TX_CORE_1" in defines) == bool(core)

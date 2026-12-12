@@ -426,7 +426,7 @@ bool VoipStack::start_runtime_tasks_() {
   // still accept calls and play incoming audio through the transport recv task.
   if (this->has_microphone_()) {
     if (!voip_audio_core::start_pinned_task(VoipStack::tx_task, "voip_tx",
-                                             this->tx_task_stack_bytes_, this, VoipStack::kTxTaskPriority, 0,
+                                             this->tx_task_stack_bytes_, this, VoipStack::kTxTaskPriority, kTxTaskCore,
                                              this->audio_task_stacks_in_psram_, TAG,
                                              &this->tx_task_handle_, &this->tx_task_tcb_,
                                              &this->tx_task_stack_)) {

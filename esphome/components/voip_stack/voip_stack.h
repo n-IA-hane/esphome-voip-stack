@@ -610,7 +610,7 @@ class VoipStack : public Component {
   void handle_call_timeouts_(uint32_t now_ms, uint32_t calling_timeout_ms);
 
 #ifdef USE_ESPHOME_VOIP_STACK_MIC
-  // TX task: mic capture + send (Core 0). Created only when a microphone is
+  // TX task: mic capture + send. Created only when a microphone is
   // configured; recv/control live in the transport task.
   static void tx_task(void *param);
   void tx_task_();
@@ -971,6 +971,11 @@ class VoipStack : public Component {
 #endif
   bool task_stacks_in_psram_{false};
   bool audio_task_stacks_in_psram_{false};
+#ifdef USE_ESPHOME_VOIP_TX_CORE_1
+  static constexpr int kTxTaskCore = 1;
+#else
+  static constexpr int kTxTaskCore = 0;
+#endif
   uint32_t tx_task_stack_bytes_{kDefaultTxTaskStackBytes};
   uint32_t rx_task_stack_bytes_{kDefaultRxTaskStackBytes};
   // Audio must pre-empt video encode/decode/RTP work. ESP-Hosted's four SDIO
