@@ -9,12 +9,10 @@ continue to apply to the resulting firmware.
 
 ## Opus codec dependency
 
-When Opus is configured for transmission or reception, `voip_stack` selects
-[`esphome-libs/micro-opus`](https://github.com/esphome-libs/micro-opus/tree/93bf9c10196e368405ee1501bfd72f0be2518741)
-at commit `93bf9c10196e368405ee1501bfd72f0be2518741`. This dependency is
-compiled only when the Opus codec is enabled by this component or another
-firmware component. It provides the Opus codec and includes the following
-upstream components:
+When a SIP direction uses Opus, VoIP Stack requests ESPHome's shared audio
+support. ESPHome selects [micro-opus](https://github.com/esphome-libs/micro-opus)
+and its build options. Check the resolved component version and notices
+before distributing a firmware binary.
 
 | Component | License | Preserved license and notices |
 |---|---|---|
@@ -22,7 +20,7 @@ upstream components:
 | [Opus audio codec](https://github.com/xiph/opus/tree/22244de5a79bd1d6d623c32e72bf1954b56235be), commit `22244de5a79bd1d6d623c32e72bf1954b56235be` | BSD-3-Clause | [COPYING](licenses/OPUS-COPYING.txt), including upstream copyright, conditions, disclaimer and links to the royalty-free patent-license grants |
 | microOggDemuxer bundled with microOpus, copyright 2025 Kevin Ahrendt | Apache-2.0 | [LICENSE](licenses/MICRO-OGG-DEMUXER-LICENSE.txt), attribution in the [microOpus NOTICE](licenses/MICRO-OPUS-NOTICE.txt) |
 
-The four legal files above are unmodified copies from the pinned microOpus
+The four legal files above are unmodified copies from the upstream microOpus
 dependency. Paths such as `lib/opus/COPYING` inside its NOTICE refer to the
 upstream dependency layout; the table maps them to the copies kept here.
 

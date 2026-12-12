@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Let ESPHome select micro-opus once for voice calls and media playback.
+  Keep esp_audio_codec at 2.5.0 for G.722 on ESP32-P4 engineering samples.
+
 - Let embedded packages opt into native VoIP and directory actions on
   the host firmware's existing ESPHome API.
 

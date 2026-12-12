@@ -980,6 +980,9 @@ def _final_validate(config):
     if "wifi" in fv.full_config.get():
         wifi.enable_runtime_roaming_suppression()
     _consume_voip_sockets(config)
+    if opus_enabled:
+        # Request the shared codec before ESPHome generates its audio component.
+        audio.request_opus_support()
     return config
 
 
@@ -1145,19 +1148,6 @@ async def _add_core_settings(var, config):
         cg.add_define("USE_ESPHOME_VOIP_STACK_" + codec.upper())
     if AUDIO_CODEC_G722 in enabled_codecs:
         esp32.add_idf_component(name="espressif/esp_audio_codec", ref="2.5.0")
-    if any(
-        fmt[CONF_AUDIO_CODEC] == AUDIO_CODEC_OPUS
-        for key, extra in ((CONF_TX, CONF_TX_FORMATS), (CONF_RX, CONF_RX_FORMATS))
-        if audio_cfg[key] is not None
-        for fmt in (audio_cfg[key], *audio_cfg[extra])
-    ):
-        cg.add_define("USE_ESPHOME_VOIP_STACK_OPUS")
-        esp32.add_idf_component(
-            name="esphome/micro-opus",
-            repo="https://github.com/esphome-libs/micro-opus.git",
-            ref="93bf9c10196e368405ee1501bfd72f0be2518741",
-        )
-        esp32.add_idf_sdkconfig_option("CONFIG_OPUS_FLOATING_POINT", False)
     cg.add_define("USE_ESPHOME_VOIP_SIP_TRANSPORT")
     cg.add_define("USE_ESPHOME_VOIP_DTMF")
 

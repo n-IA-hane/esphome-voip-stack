@@ -88,3 +88,39 @@ def test_real_codegen_gates_g722_and_pins_official_backend(tmp_path, g722):
         dependencies = [yaml.safe_load(text).get("dependencies", {}) for text in manifests]
         version = next(deps["espressif/esp_audio_codec"] for deps in dependencies if "espressif/esp_audio_codec" in deps)
         assert (version.get("version") if isinstance(version, dict) else version) == "2.5.0"
+
+
+@pytest.mark.parametrize("direction", ["tx", "rx", "duplex", "shared", "media-only"])
+def test_opus_follows_esphome_audio(tmp_path, direction):
+    """ESPHome owns Opus for both SIP and media, regardless of component order."""
+    config = yaml.safe_load((ROOT / "tests/g722_duplex_base.yaml").read_text())
+    config.update(esphome={"name": "native-opus"}, esp32={"board": "esp32-s3-devkitc-1",
+                  "framework": {"type": "esp-idf"}}, psram={"mode": "octal"},
+                  wifi={"ssid": "test-network", "password": "test-password"})
+    config["external_components"][0]["source"] = str(ROOT / "esphome/components")
+    codec = {"codec": "pcm" if direction == "media-only" else "opus"}
+    for side, field, rate in (("tx", "microphone_source", 16000), ("rx", "speaker", 48000)):
+        if direction in ("tx", "rx") and direction != side:
+            del config["voip_stack"][field]
+        else:
+            codec[side] = [pcm(rate, 20)]
+    if direction == "media-only":
+        codec["rx"].append(pcm(16000, 20))
+    config["voip_stack"]["audio"]["codecs"] = [codec]
+    if direction in ("shared", "media-only"):
+        config = {"audio": {"codecs": {"opus": {"floating_point": True}}}, **config}
+    path = tmp_path / "phone.yaml"
+    path.write_text(yaml.safe_dump(config, sort_keys=False))
+    result = subprocess.run(
+        [os.environ.get("ESPHOME_PYTHON", sys.executable), "-m", "esphome", "compile", str(path), "--only-generate"],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    defines = next(tmp_path.rglob("defines.h")).read_text()
+    assert "#define USE_AUDIO_OPUS_SUPPORT" in defines
+    assert ("#define USE_ESPHOME_VOIP_STACK_OPUS" in defines) == (direction != "media-only")
+    manifest = next(tmp_path.rglob("src/idf_component.yml"))
+    dependency = yaml.safe_load(manifest.read_text())["dependencies"]["esphome/micro-opus"]
+    assert not isinstance(dependency, dict) or "git" not in dependency
+    if direction in ("shared", "media-only"):
+        assert "CONFIG_OPUS_FLOATING_POINT=y" in next(tmp_path.rglob("sdkconfig*.esphomeinternal")).read_text()
