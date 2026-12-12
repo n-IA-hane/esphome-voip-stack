@@ -1150,8 +1150,8 @@ async def _add_core_settings(var, config):
         # ESPHome resolves engineering_sample from the board before codegen.
         # esp_audio_codec 2.6+ requires revision 3 or newer on P4.
         variant = esp32.get_esp32_variant()
-        production_p4 = variant == esp32.VARIANT_ESP32P4 and not CORE.config["esp32"]["engineering_sample"]
-        version = "2.7.0" if variant == esp32.VARIANT_ESP32S3 or production_p4 else "2.5.0"
+        early_p4 = variant == esp32.VARIANT_ESP32P4 and CORE.config["esp32"]["engineering_sample"]
+        version = "2.5.0" if early_p4 else "2.7.0"
         esp32.add_idf_component(name="espressif/esp_audio_codec", ref=version)
     cg.add_define("USE_ESPHOME_VOIP_SIP_TRANSPORT")
     cg.add_define("USE_ESPHOME_VOIP_DTMF")

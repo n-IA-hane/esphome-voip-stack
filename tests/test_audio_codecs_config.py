@@ -64,9 +64,11 @@ def test_one_way_and_mixed_codec_order_are_explicit(codec_schema):
     assert [fmt["codec"] for fmt in result["rx_formats"]] == ["g722", "pcm"]
 
 
-@pytest.mark.parametrize("g722", [False, True])
-def test_real_codegen_gates_g722_and_pins_official_backend(tmp_path, g722):
+@pytest.mark.parametrize(("g722", "variant"), [(False, "esp32s3"), (True, "esp32s3"), (True, "esp32s2")])
+def test_real_codegen_gates_g722_and_pins_official_backend(tmp_path, g722, variant):
     config = yaml.safe_load((ROOT / "tests/minimal_speaker_only.yaml").read_text())
+    if variant == "esp32s2":
+        config["esp32"].update(board="esp32-s2-saola-1", variant=variant)
     config["external_components"][0]["source"] = str(ROOT / "esphome/components")
     config["voip_stack"]["audio"]["codecs"][0].pop("tx")
     if g722:
