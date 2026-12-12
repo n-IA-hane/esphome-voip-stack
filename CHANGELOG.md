@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Breaking change.** VoIP Stack and LDAP Directory require ESPHome 2026.12.0
+  or newer. Update the builder before rebuilding standalone firmware.
+
 - Use esp_audio_codec 2.7.0 for optional G.722 on ESP32-S3 and production
   ESP32-P4 (revision 3 or newer). Keep 2.5.0 on ESP32-P4 engineering samples.
 

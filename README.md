@@ -24,8 +24,8 @@ Voice Assistant, Micro Wake Word or OTA components.
 | [Changelog](CHANGELOG.md)
 | [Upgrade steps](#codec-schema-migration)
 
-VoIP Stack requires ESPHome **2026.10.0 or newer** and ESP-IDF. The Audio Stack
-AEC example below requires **2026.11.0 or newer**, a supported S3/P4 and PSRAM.
+VoIP Stack requires ESPHome **2026.12.0 or newer** and ESP-IDF. The Audio Stack
+AEC example below also requires a supported S3/P4 and PSRAM.
 Choose microphone, amplifier, codec and display pins for your actual board.
 
 ## Choose your calling path
@@ -296,7 +296,7 @@ external_components:
     components: [voip_stack]
 ```
 
-This release requires ESPHome 2026.10.0 or newer.
+This release requires ESPHome 2026.12.0 or newer.
 
 Requirements: ESP-IDF framework. PSRAM is recommended for full-duplex profiles and required by co-resident AEC/AFE processing. RTP media requires UDP reachability between peers in both signaling modes.
 
@@ -320,7 +320,7 @@ already supply the declarations. Follow the
 
 ### Earlier upgrades from 2026.10.1
 
-- Update the builder to **ESPHome 2026.10.0 or newer**, then rebuild and upload.
+- Update the builder to **ESPHome 2026.12.0 or newer**, then rebuild and upload.
 - If custom S3 VoIP-only YAML supplies multiple Opus formats, keep their decoded PCM sample
   rate, sample format and channel count identical within each direction. When
   Opus is declared for RX, all receive formats must share its decoded PCM
@@ -337,7 +337,7 @@ in 2026.10.0; it is not another required migration for an up-to-date 2026.10.1 Y
 
 ### Add a custom ESP phone to Home Assistant
 
-With ESPHome 2026.10.0 or newer, `voip_stack` provides discovery entities,
+With ESPHome 2026.12.0 or newer, `voip_stack` provides discovery entities,
 call-control actions and HA phonebook reception directly. No VoIP HA package
 is needed. Enable native service registration alongside any API encryption:
 

@@ -13,7 +13,7 @@ components. It does not own audio hardware or echo cancellation. For codec
 ownership, TDM layouts or software AEC/AFE, use the ``esp_audio_stack``
 component and pass its clean microphone and speaker surfaces to ``voip_stack``.
 
-This component requires ESPHome **2026.10.0 or newer**. This
+This component requires ESPHome **2026.12.0 or newer**. This
 configuration fragment assumes that ``clean_mic`` and ``local_speaker`` already
 exist. With native Home Assistant discovery enabled, retain
 ``api: {custom_services: true}`` alongside the device's API configuration.

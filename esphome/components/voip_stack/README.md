@@ -23,8 +23,8 @@ advertise only their actual audio direction. Absent hardware does not contribute
 an invented format. AFE/AEC capture stays 16 kHz/s16/mono because Espressif esp-sr
 exposes that surface; receive playback can use its declared 48 kHz format.
 
-Use ESPHome **2026.10.0 or newer**. See the
-[2026.10.1 upgrade steps](../../../README.md#upgrading-from-2026101) for custom
+Use ESPHome **2026.12.0 or newer**. See the
+[2026.10.1 upgrade steps](../../../README.md#earlier-upgrades-from-2026101) for custom
 Opus format sets and duplicate native HA actions.
 
 ## One VoIP stack per ESP

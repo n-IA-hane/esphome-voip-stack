@@ -113,7 +113,7 @@ def validate_config(config):
     return config
 
 
-CONFIG_SCHEMA = cv.All(cv.require_esphome_version(2026, 10, 0), cv.Schema({
+CONFIG_SCHEMA = cv.All(cv.require_esphome_version(2026, 12, 0), cv.Schema({
     cv.GenerateID(): cv.declare_id(LdapDirectory),
     cv.GenerateID("voip_stack_id"): cv.use_id(VoipStack),
     cv.Optional("account_id"): lambda v: bounded(v, 32),
