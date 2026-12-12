@@ -209,6 +209,10 @@ jobs:
             project: voip-g722-p4
             target: esp32p4
             g722: enabled
+          - configuration: minimal_g722_p4_r3
+            project: voip-g722-p4-r3
+            target: esp32p4
+            g722: enabled
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0

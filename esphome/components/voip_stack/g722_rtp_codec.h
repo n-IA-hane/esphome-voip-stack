@@ -11,7 +11,7 @@
 
 namespace esphome::voip_stack {
 
-// Espressif esp_audio_codec 2.5.0, direct G.722 APIs only. Codec state is
+// Use the direct G.722 APIs shared by esp_audio_codec 2.5.0 and 2.7.0. State is
 // allocated by open() before media admission, then reused without new tasks.
 // PCM is 16 kHz mono S16LE; the transport owns the separate 8 kHz RTP clock.
 class G722RtpCodec {

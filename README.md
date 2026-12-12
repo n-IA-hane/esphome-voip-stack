@@ -1295,7 +1295,9 @@ Maintained FULL packages explicitly declare PCM: 16 kHz TX with 20 ms preferred
 and 10 ms available, 48 kHz RX with 10 ms preferred and 16 kHz receive alternatives.
 Opus remains the maintained S3 VoIP-only choice. G.722 is an optional 64 kbit/s
 wideband codec using 16 kHz PCM and an 8 kHz RTP timestamp clock. Its direct
-Espressif backend is pinned to `esp_audio_codec` 2.5.0 for early P4 compatibility.
+Espressif backend uses `esp_audio_codec` 2.7.0 on ESP32-S3 and production
+ESP32-P4 (revision 3 or newer). Pre-v3 P4 boards keep 2.5.0. ESPHome selects
+the P4 target from the board or the `engineering_sample` setting at build time.
 
 Optional codec modules are compile-gated. Adding G.722 or Opus alongside PCM
 retains both only when both are declared. No codec is inserted as a fallback.

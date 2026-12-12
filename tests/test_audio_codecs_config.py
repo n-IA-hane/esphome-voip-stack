@@ -87,7 +87,7 @@ def test_real_codegen_gates_g722_and_pins_official_backend(tmp_path, g722):
     if g722:
         dependencies = [yaml.safe_load(text).get("dependencies", {}) for text in manifests]
         version = next(deps["espressif/esp_audio_codec"] for deps in dependencies if "espressif/esp_audio_codec" in deps)
-        assert (version.get("version") if isinstance(version, dict) else version) == "2.5.0"
+        assert (version.get("version") if isinstance(version, dict) else version) == "2.7.0"
 
 
 @pytest.mark.parametrize("direction", ["tx", "rx", "duplex", "shared", "media-only"])

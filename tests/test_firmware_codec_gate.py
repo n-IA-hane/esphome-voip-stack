@@ -10,6 +10,7 @@ import sys
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,8 +73,12 @@ def test_checker_requires_both_real_audio_owners(tmp_path, monkeypatch):
         GATE.inspect_build(tmp_path, target="esp32s3", expect_g722=True)
 
 
-@pytest.mark.parametrize("profile", ["minimal_g722_s3", "minimal_g722_p4"])
-def test_sdk_gate_profiles_generate_both_codec_directions_without_sdk_compile(tmp_path, profile):
+@pytest.mark.parametrize(("profile", "codec_version"), [
+    ("minimal_g722_s3", "2.7.0"),
+    ("minimal_g722_p4", "2.5.0"),
+    ("minimal_g722_p4_r3", "2.7.0"),
+])
+def test_sdk_gate_profiles_generate_both_codec_directions_without_sdk_compile(tmp_path, profile, codec_version):
     for name in ("g722_duplex_base", profile):
         text = (ROOT / f"tests/{name}.yaml").read_text()
         text = text.replace("../esphome/components", str(ROOT / "esphome/components"))
@@ -84,6 +89,12 @@ def test_sdk_gate_profiles_generate_both_codec_directions_without_sdk_compile(tm
                              str(tmp_path / f"{profile}.yaml"), "--only-generate"],
                             capture_output=True, text=True, timeout=90)
     assert result.returncode == 0, result.stdout + result.stderr
+    manifest = yaml.safe_load((tmp_path / "build/src/idf_component.yml").read_text())
+    assert manifest["dependencies"]["espressif/esp_audio_codec"]["version"] == codec_version
+    if profile.startswith("minimal_g722_p4"):
+        sdkconfig = next((tmp_path / "build").glob("sdkconfig.*.esphomeinternal")).read_text()
+        early_revision = "y" if profile == "minimal_g722_p4" else "n"
+        assert f"CONFIG_ESP32P4_SELECTS_REV_LESS_V3={early_revision}" in sdkconfig.splitlines()
     defines = next(tmp_path.rglob("defines.h")).read_text()
     for flag in ("PCM", "G722", "MIC", "SPEAKER"):
         assert f"#define USE_ESPHOME_VOIP_STACK_{flag}" in defines

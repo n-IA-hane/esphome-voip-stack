@@ -1,0 +1,10 @@
+esphome:
+  name: voip-g722-p4-r3
+esp32:
+  variant: esp32p4
+  engineering_sample: false
+  framework:
+    type: esp-idf
+packages:
+  media: !include g722_duplex_base.yaml
+network:
