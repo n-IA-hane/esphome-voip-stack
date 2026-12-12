@@ -174,7 +174,8 @@ async def to_code(config):
     cg.add_define("USE_ESPHOME_VOIP_CONTACT_METADATA")
     if config["tls_support"]:
         cg.add_define("USE_PHONE_CLIENT_TLS")
-        esp32.add_idf_sdkconfig_option("CONFIG_MBEDTLS_CERTIFICATE_BUNDLE", True)
+        esp32.request_tls()
+        esp32.require_certificate_bundle()
     if config["task_stack_in_psram"]:
         esp32.add_idf_sdkconfig_option("CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY", True)
     if config["api_actions"]:
