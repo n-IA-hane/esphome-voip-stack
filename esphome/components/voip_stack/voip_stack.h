@@ -3,6 +3,9 @@
 
 #ifdef USE_ESP32
 
+#ifdef USE_AUDIO_STACK_TX_NSNET
+#include "esphome/components/esp_audio_stack/tx_nsnet.h"
+#endif
 #include "audio_core_audio_utils.h"
 #include "audio_core_ring_buffer_caps.h"
 #include "pcm_receive_converter.h"
@@ -894,6 +897,9 @@ class VoipStack : public Component {
   PcmReceiveConverter tx_pcm_converter_;
   uint8_t *tx_converted_chunk_{nullptr};
   size_t tx_converted_chunk_alloc_bytes_{0};
+#endif
+#ifdef USE_AUDIO_STACK_TX_NSNET
+  esp_audio_stack::TxNsNet tx_nsnet_;
 #endif
   uint8_t *tx_audio_chunk_{nullptr};
   size_t tx_audio_chunk_alloc_bytes_{0};

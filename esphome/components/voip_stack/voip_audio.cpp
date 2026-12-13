@@ -207,6 +207,9 @@ void VoipStack::tx_task_() {
 
   while (true) {
     if (!this->is_tx_stream_ready_()) {
+#ifdef USE_AUDIO_STACK_TX_NSNET
+      this->tx_nsnet_.end_stream();
+#endif
       next_send_at_us = 0;
       paced_frame_ms = 0;
       ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
@@ -249,9 +252,22 @@ void VoipStack::tx_task_() {
       }
     }
 
+#ifdef USE_AUDIO_STACK_TX_NSNET
+    const auto call_epoch = this->tx_pcm_epoch_.load(std::memory_order_acquire);
+#endif
     const auto consumed_context = this->transport_->audio_tx_frame_context(tx_format);
     if (!this->read_tx_chunk_(audio_chunk))
       continue;
+#ifdef USE_AUDIO_STACK_TX_NSNET
+    if (this->microphone_->get_mute_state()) {
+      this->tx_nsnet_.end_stream();
+      std::memset(audio_chunk, 0, frame_bytes);
+    } else if (!this->tx_nsnet_.process(reinterpret_cast<int16_t *>(audio_chunk),
+                                         frame_bytes / sizeof(int16_t), call_epoch)) {
+      ESP_LOGW(TAG, "TX NSNet unavailable, using ordinary PCM for this stream");
+    }
+    if (call_epoch != this->tx_pcm_epoch_.load(std::memory_order_acquire)) continue;
+#endif
 #ifdef USE_ESPHOME_VOIP_PCM_TX_CONVERSION
     const uint32_t epoch = this->tx_pcm_epoch_.load(std::memory_order_acquire);
     if (converter_epoch != epoch || !same_decoded_audio_geometry(converter_target, tx_format)) {

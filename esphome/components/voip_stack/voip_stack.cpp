@@ -107,6 +107,9 @@ void VoipStack::cleanup_partial_setup_() {
   voip_audio_core::force_delete_pinned_task(&this->tx_task_handle_, &this->tx_task_stack_,
                                              this->tx_task_stack_bytes_);
 
+#ifdef USE_AUDIO_STACK_TX_NSNET
+  this->tx_nsnet_.release();
+#endif
   RAMAllocator<int16_t> i16_alloc;
   if (int16_t *mic_converted = this->mic_converted_.exchange(nullptr, std::memory_order_acq_rel)) {
     i16_alloc.deallocate(mic_converted, this->mic_processing_samples_());
@@ -157,6 +160,12 @@ void VoipStack::cleanup_partial_setup_() {
 bool VoipStack::allocate_setup_buffers_() {
 #ifdef USE_ESPHOME_VOIP_STACK_MIC
   if (this->has_microphone_()) {
+#ifdef USE_AUDIO_STACK_TX_NSNET
+    if (!this->tx_nsnet_.prepare()) {
+      ESP_LOGE(TAG, "Cannot prepare TX NSNet model or PSRAM scratch");
+      return false;
+    }
+#endif
     const size_t tx_buffer_bytes = this->tx_audio_buffer_bytes_();
     this->mic_buffer_ = this->buffers_in_psram_
         ? voip_audio_core::create_prefer_psram(tx_buffer_bytes, "voip.mic")

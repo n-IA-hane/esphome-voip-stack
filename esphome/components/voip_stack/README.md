@@ -130,6 +130,36 @@ The send budget defaults to 1200 bytes; receive wire and decoded PCM storage
 are bounded separately, allowing mono S16 at 48 kHz/20 ms. Registered SIP phones
 and PBXs negotiate these alternatives through ordinary SDP.
 
+### Optional call microphone noise suppression
+
+Add `tx_noise_suppression: nsnet2` under the existing `voip_stack` entry
+to filter outgoing voice only. The alternative is `nsnet3`. Omit the
+option to exclude this adapter, its model and its buffers from the firmware.
+The maintained board presets leave it out.
+
+Use the ordinary ESP Audio Stack `microphone` on an ESP32-S3 or ESP32-P4
+with PSRAM. The microphone format must be mono signed 16-bit PCM at 16 kHz.
+Keep the calibrated wake microphone connected to Micro Wake Word.
+The phone processes its own copy after microphone capture and before wire
+rate conversion and encoding. Assist, wake detection and received audio
+keep their existing streams. The optional stage runs in the TX task and
+preserves the negotiated RTP packet duration.
+
+If AFE already suppresses noise, enabling both stages can attenuate speech
+twice. Compare calls with **Noise Suppression** on the shared AFE turned off
+before deciding which stage to use. The phone never changes that switch.
+The shared switch also affects other consumers of that microphone.
+Prefer standalone AEC for an isolated comparison.
+
+The model is packed from ESP-SR into the OTA application image. Check the
+image size and free PSRAM on the actual device. NSNet2 processes 512 samples
+per hop (32 ms), NSNet3 processes 256 (16 ms). The adapter primes one hop
+with silence in addition to the model's own delay. It reuses two scratch
+buffers and creates fresh recurrent state for each media epoch. If inference
+fails, a warning is logged and subsequent packets use ordinary microphone
+audio until the next stream. These options are experimental. A lower noise
+level does not establish improved speech intelligibility.
+
 ## Software AEC and AFE
 
 `voip_stack` does not own echo cancellation. Import `esp_audio_stack` plus the

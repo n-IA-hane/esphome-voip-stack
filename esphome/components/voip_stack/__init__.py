@@ -39,6 +39,7 @@ CONF_DC_OFFSET_REMOVAL = "dc_offset_removal"
 CONF_TASK_STACKS_IN_PSRAM = "task_stacks_in_psram"
 CONF_AUDIO_TASK_STACKS_IN_PSRAM = "audio_task_stacks_in_psram"
 CONF_TX_TASK_STACK_SIZE = "tx_task_stack_size"
+CONF_TX_NOISE_SUPPRESSION = "tx_noise_suppression"
 CONF_TX_TASK_CORE = "tx_task_core"
 CONF_RX_TASK_STACK_SIZE = "rx_task_stack_size"
 CONF_BUFFERS_IN_PSRAM = "buffers_in_psram"
@@ -673,6 +674,7 @@ CONFIG_SCHEMA = cv.All(cv.require_esphome_version(2026, 12, 0), ha_integration.p
         # Byte sizes for the realtime audio workers. Defaults preserve the
         # historical budget; constrained profiles may reduce them only after
         # measuring task high-water marks under full concurrent load.
+        cv.Optional(CONF_TX_NOISE_SUPPRESSION): cv.one_of("nsnet2", "nsnet3", lower=True),
         cv.Optional(CONF_TX_TASK_CORE, default=0): cv.int_range(min=0, max=1),
         cv.Optional(CONF_TX_TASK_STACK_SIZE, default=12288): cv.int_range(
             min=4096, max=32768
@@ -860,6 +862,19 @@ def _final_validate(config):
     config[CONF_TX_USES_ESP_AUDIO_STACK] = audio_cfg[CONF_TX] is not None and _tx_uses_esp_audio_stack(config)
     tx_fmt = audio_cfg[CONF_TX]
     rx_fmt = audio_cfg[CONF_RX]
+    if CONF_TX_NOISE_SUPPRESSION in config:
+        esp32.only_on_variant(
+            supported=[esp32.VARIANT_ESP32S3, esp32.VARIANT_ESP32P4],
+            msg_prefix="voip_stack tx_noise_suppression",
+        )(config)
+        cv.requires_component(psram.DOMAIN)(config)
+        if not config[CONF_TX_USES_ESP_AUDIO_STACK] or CONF_MICROPHONE not in config:
+            raise cv.Invalid("tx_noise_suppression requires an ESP Audio Stack microphone")
+        if (tx_fmt[CONF_SAMPLE_RATE], tx_fmt[CONF_CHANNELS], tx_fmt[CONF_PCM_FORMAT]) != (16000, 1, "s16le"):
+            raise cv.Invalid("tx_noise_suppression requires 16 kHz mono s16le microphone PCM")
+        mic = _declared_config_for_id(config[CONF_MICROPHONE])
+        if "wake_filter" in mic:
+            raise cv.Invalid("Use the ordinary processed microphone for TX, not the wake filter")
     if config[CONF_TX_TASK_CORE] == 1:
         if tx_fmt is None:
             raise cv.Invalid("tx_task_core requires an active microphone TX format")
@@ -1304,6 +1319,10 @@ async def _build_voip_automations(var, config):
 
 
 async def to_code(config):
+    if CONF_TX_NOISE_SUPPRESSION in config:
+        from esphome.components.esp_audio_stack.esp_sr import add_tx_nsnet
+
+        add_tx_nsnet(config[CONF_TX_NOISE_SUPPRESSION])
     if CORE.target_framework == "esp-idf":
         # SIP/UDP SDP offers can exceed the link MTU before reaching our parser.
         esp32.add_idf_sdkconfig_option("CONFIG_LWIP_IP4_REASSEMBLY", True)
