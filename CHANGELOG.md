@@ -5,6 +5,16 @@
 - **Breaking change.** VoIP Stack and LDAP Directory require ESPHome 2026.12.0
   or newer. Update the builder before rebuilding standalone firmware.
 
+- Optionally [suppress background noise on outgoing calls](esphome/components/voip_stack/README.md#optional-call-microphone-noise-suppression)
+  with `tx_noise_suppression: nsnet2` or `nsnet3`. These experimental filters
+  leave Assist, wake word detection and incoming audio unchanged.
+
+- On dual-core ESP32-S3 and ESP32-P4, set `tx_task_core: 1` to move microphone
+  encoding and transmission to the second core. The default remains core 0.
+
+- Request TLS and the certificate bundle through ESPHome when LDAP Directory
+  has TLS support enabled.
+
 - Use esp_audio_codec 2.7.0 for optional G.722 on ESP32-S3 and production
   ESP32-P4 (revision 3 or newer). Keep 2.5.0 on ESP32-P4 engineering samples.
 

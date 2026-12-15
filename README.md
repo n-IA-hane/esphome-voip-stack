@@ -20,11 +20,11 @@ interfaces; it does not replace ESPHome's audio, mixer, resampler, media player,
 Voice Assistant, Micro Wake Word or OTA components.
 
 [Releases](https://github.com/n-IA-hane/esphome-voip-stack/releases)
-| [2026.11.0 release](https://github.com/n-IA-hane/esphome-voip-stack/releases/tag/v2026.11.0)
+| [2026.12.0 release](https://github.com/n-IA-hane/esphome-voip-stack/releases/tag/v2026.12.0)
 | [Changelog](CHANGELOG.md)
 | [Upgrade steps](#codec-schema-migration)
 
-VoIP Stack requires ESPHome **2026.12.0 or newer** and ESP-IDF. The Audio Stack
+The `dev` branch requires ESPHome **2026.12.0 or newer** and ESP-IDF. The Audio Stack
 AEC example below also requires a supported S3/P4 and PSRAM.
 Choose microphone, amplifier, codec and display pins for your actual board.
 
@@ -296,7 +296,7 @@ external_components:
     components: [voip_stack]
 ```
 
-This release requires ESPHome 2026.12.0 or newer.
+Build this `dev` example with ESPHome 2026.12.0 or newer.
 
 Requirements: ESP-IDF framework. PSRAM is recommended for full-duplex profiles and required by co-resident AEC/AFE processing. RTP media requires UDP reachability between peers in both signaling modes.
 
@@ -1237,6 +1237,7 @@ central JSON `set_contacts` service is a separate supported interface.
 | `buffers_in_psram` | `false` | Place VoIP-owned buffers in PSRAM. |
 | `task_stacks_in_psram` | `false` | Place signaling and media-transport task stacks in PSRAM where supported. |
 | `audio_task_stacks_in_psram` | `false` | Independently place the realtime `voip_tx`/`voip_rx` task stacks in PSRAM. |
+| [`tx_noise_suppression`](esphome/components/voip_stack/README.md#optional-call-microphone-noise-suppression) | omitted | Experimental `nsnet2` or `nsnet3` for outgoing call audio. Requires an Audio Stack microphone delivering mono 16-bit PCM at 16 kHz on S3 or P4 with PSRAM. |
 | `tx_task_core` | `0` | On dual-core S3 and P4, select `1` to move microphone encoding and transmission away from a busy AFE feed task. Check playback and display deadlines under concurrent load. Receive stays on core 0. |
 | `tx_task_stack_size` | `12288` | Realtime transmit task stack in bytes, minimum 4096. Change only from measured high-water marks. |
 | `rx_task_stack_size` | `12288` | Realtime receive task stack in bytes, minimum 4096. Change only from measured high-water marks. |
