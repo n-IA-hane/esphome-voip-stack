@@ -21,12 +21,20 @@ struct RtpJitterBuffer {static unsigned instances;RtpJitterBuffer(uint8_t*,size_
 namespace voip_audio_core {
 std::unique_ptr<Ring> create_internal(size_t n,const char*){auto p=std::make_unique<Ring>(n);return p->p?std::move(p):nullptr;}
 std::unique_ptr<Ring> create_prefer_psram(size_t n,const char*s){return create_internal(n,s);}
-bool start_pinned_task(void(*)(void*),const char*,size_t n,void*,int,int,bool,const char*,void**handle,void*,void**stack){*stack=allocate(n);if(!*stack)return false;*handle=*stack;return true;}
+bool start_pinned_task(void(*)(void*), const char *name, size_t n, void*, int, int core, bool, const char*,
+                       void **handle, void*, void **stack) {
+  assert(core == (std::strcmp(name, "voip_tx") == 0 ? EXPECTED_TX_CORE : 0));
+  *stack = allocate(n);
+  if (!*stack) return false;
+  *handle = *stack;
+  return true;
+}
 void force_delete_pinned_task(void**handle,void**stack,size_t n){if(*stack)release(*stack,n);*handle=*stack=nullptr;}
 }
 using Format=AudioFormat;
 using Formats=AudioFormatList;
 struct VoipStack {
+// PRODUCTION_TX_CORE
  static constexpr unsigned kRxQueuedFrames=16,kRxPrebufferFrames=2,kTxTaskPriority=15,kRxTaskPriority=15;
  bool buffers_in_psram_=false,dc_offset_removal_=true,audio_task_stacks_in_psram_=false;
  bool has_microphone_()const {
