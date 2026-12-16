@@ -42,6 +42,8 @@ esp32:
   board: esp32-p4-evboard
   framework:
     type: esp-idf
+    advanced:
+      execute_from_psram: true
 network:
 psram:
 esp_ldo:
