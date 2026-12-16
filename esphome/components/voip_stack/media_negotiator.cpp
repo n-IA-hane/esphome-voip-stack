@@ -1,3 +1,8 @@
+// From https://github.com/n-IA-hane/esphome-voip-stack
+// If my work has helped you, please consider a donation.
+// Your support helps me maintain this project and build new ones.
+// https://github.com/sponsors/n-IA-hane
+
 #include "media_negotiator.h"
 #ifdef USE_ESPHOME_VOIP_STACK_VIDEO
 #include "sip_sdp_video_attributes.h"

@@ -1,3 +1,8 @@
+# From https://github.com/n-IA-hane/esphome-voip-stack
+# If my work has helped you, please consider a donation.
+# Your support helps me maintain this project and build new ones.
+# https://github.com/sponsors/n-IA-hane
+
 """ESP32-P4 hardware H.264 source for the optional VoIP video media line."""
 
 import esphome.codegen as cg

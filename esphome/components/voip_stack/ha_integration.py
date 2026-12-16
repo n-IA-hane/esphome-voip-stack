@@ -1,3 +1,8 @@
+# From https://github.com/n-IA-hane/esphome-voip-stack
+# If my work has helped you, please consider a donation.
+# Your support helps me maintain this project and build new ones.
+# https://github.com/sponsors/n-IA-hane
+
 """Native HA surface for a VoIP endpoint, independent of audio and UI profiles."""
 
 import esphome.codegen as cg

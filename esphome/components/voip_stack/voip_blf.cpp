@@ -1,3 +1,8 @@
+// From https://github.com/n-IA-hane/esphome-voip-stack
+// If my work has helped you, please consider a donation.
+// Your support helps me maintain this project and build new ones.
+// https://github.com/sponsors/n-IA-hane
+
 #include "voip_stack.h"
 #if defined(USE_ESP32) && defined(USE_ESPHOME_VOIP_BLF)
 #include "sip_transport.h"

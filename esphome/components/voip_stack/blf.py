@@ -1,3 +1,8 @@
+# From https://github.com/n-IA-hane/esphome-voip-stack
+# If my work has helped you, please consider a donation.
+# Your support helps me maintain this project and build new ones.
+# https://github.com/sponsors/n-IA-hane
+
 """Optional bounded RFC4235 watches on the existing SIP worker."""
 
 import esphome.codegen as cg
