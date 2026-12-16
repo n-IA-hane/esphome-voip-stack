@@ -1,9 +1,12 @@
 # Changelog
 
-## Unreleased
+## 2026.12.1
 
 - **Breaking change.** VoIP Stack and LDAP Directory require ESPHome 2026.12.0
   or newer. Update the builder before rebuilding standalone firmware.
+
+- Use `was_auto_answered()` in `on_in_call` to detect automatic answers
+  with negotiated microphone transmission, including two-way paging.
 
 - Optionally [suppress background noise on outgoing calls](esphome/components/voip_stack/README.md#optional-call-microphone-noise-suppression)
   with `tx_noise_suppression: nsnet2` or `nsnet3`. These experimental filters
@@ -28,7 +31,7 @@
   remain effective; the worker closes its own socket without relying on UDP
   shutdown support.
 
-## 2026.12.0-dev
+## 2026.12.0
 
 Changes since stable **2026.11.0**.
 

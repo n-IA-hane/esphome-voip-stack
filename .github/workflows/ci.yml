@@ -37,7 +37,7 @@ jobs:
       - name: Install test dependencies
         run: >-
           python -m pip install
-          "esphome @ git+https://github.com/esphome/esphome.git@ab3a972e4143dc1e7255253b0943829ee3fae25b"
+          "esphome @ git+https://github.com/esphome/esphome.git@96ac1ea5ace2297abaa705608b70e30861b324ae"
           pytest==9.0.3
           ruff==0.15.21
           ldap3==2.9.1
@@ -83,40 +83,40 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           repository: n-IA-hane/esphome-audio-stack
-          ref: 0507bf8e3315d92a21beb0addeb404f527cc30fe
+          ref: e7a00289c18db5b485036c5013a4fd361c360c66
           path: .test-deps/esphome-audio-stack
 
       - name: Verify canonical control dependency
         run: |
           git -C .test-deps/esphome-audio-stack rev-parse HEAD > test-results/audio-stack-sha.txt
-          test "$(cat test-results/audio-stack-sha.txt)" = "0507bf8e3315d92a21beb0addeb404f527cc30fe"
+          test "$(cat test-results/audio-stack-sha.txt)" = "e7a00289c18db5b485036c5013a4fd361c360c66"
           test -f .test-deps/esphome-audio-stack/esphome/components/esp_audio_stack/number.h
 
       - name: Fetch the renderer source owned by the video contract
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           repository: n-IA-hane/esphome-video-renderer
-          ref: dev
+          ref: 9d194a07733d8a7419c536cbddbe001f2f8253b7
           path: .test-deps/esphome-video-renderer
 
       - name: Fetch the real camera consumer contract
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           repository: n-IA-hane/esphome-esp-video-camera
-          ref: 0a0d861f9aad5c3d7f844895c44000db525e52a8
+          ref: 00dff4998a9a05d98a2769c78d8f15f39f8c6657
           path: .test-deps/esphome-esp-video-camera
 
       - name: Verify camera contract dependency
         run: |
           git -C .test-deps/esphome-esp-video-camera rev-parse HEAD > test-results/video-camera-sha.txt
-          test "$(cat test-results/video-camera-sha.txt)" = "0a0d861f9aad5c3d7f844895c44000db525e52a8"
+          test "$(cat test-results/video-camera-sha.txt)" = "00dff4998a9a05d98a2769c78d8f15f39f8c6657"
           test -f .test-deps/esphome-esp-video-camera/components/esp_video_camera/esp_video_camera.h
 
       - name: Fetch the display owner required by the P4 renderer contract
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           repository: n-IA-hane/esphome-intercom
-          ref: 1493fab9bcf3a89c201e0ba1e9a296e5ecca27fa
+          ref: 8576d7a64554f7a47c6ed871b610d7b11db5da0f
           path: .test-deps/esphome-intercom
           sparse-checkout: esphome/components/mipi_dsi
           persist-credentials: false
@@ -124,7 +124,7 @@ jobs:
       - name: Verify MIPI display contract dependency
         run: |
           git -C .test-deps/esphome-intercom rev-parse HEAD > test-results/mipi-provider-sha.txt
-          test "$(cat test-results/mipi-provider-sha.txt)" = "1493fab9bcf3a89c201e0ba1e9a296e5ecca27fa"
+          test "$(cat test-results/mipi-provider-sha.txt)" = "8576d7a64554f7a47c6ed871b610d7b11db5da0f"
           test -f .test-deps/esphome-intercom/esphome/components/mipi_dsi/display.py
           test -f .test-deps/esphome-intercom/esphome/components/mipi_dsi/mipi_dsi.h
 
@@ -163,7 +163,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           repository: n-IA-hane/esphome-video-renderer
-          ref: dev
+          ref: 9d194a07733d8a7419c536cbddbe001f2f8253b7
           path: .test-deps/esphome-video-renderer
       - name: Install consumer test dependencies
         run: python -m pip install -r .test-deps/esphome-video-renderer/requirements-dev.txt
@@ -219,7 +219,7 @@ jobs:
         with:
           python-version: "3.14"
       - name: Install official ESPHome
-        run: python -m pip install "esphome @ git+https://github.com/esphome/esphome.git@ab3a972e4143dc1e7255253b0943829ee3fae25b"
+        run: python -m pip install "esphome @ git+https://github.com/esphome/esphome.git@96ac1ea5ace2297abaa705608b70e30861b324ae"
       - name: Compile and link the audio firmware
         env:
           CONFIGURATION: ${{ matrix.configuration }}
