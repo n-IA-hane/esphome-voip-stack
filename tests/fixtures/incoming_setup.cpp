@@ -37,6 +37,7 @@ struct VoipStack {
  Transport t;Transport*transport_=&t;
  bool do_not_disturb_=false,auto_answer_=true,incoming_setup_pending_=false;
  bool incoming_media_answer_pending_=false;
+ std::atomic<bool> incoming_auto_answered_{false};
  bool incoming_answer_accepted_=false;
  int call_state_mutex_=0;struct LockGuard {explicit LockGuard(int&) {}};
  std::vector<std::function<void()>> deferred;

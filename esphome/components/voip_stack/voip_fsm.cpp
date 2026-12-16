@@ -64,6 +64,7 @@ void VoipStack::clear_call_identity_() {
   this->incoming_setup_pending_ = false;
   this->incoming_media_answer_pending_ = false;
   this->incoming_answer_accepted_ = false;
+  this->incoming_auto_answered_.store(false, std::memory_order_release);
   this->current_call_id_.clear();
   this->current_caller_route_id_.clear();
   this->current_caller_name_.clear();
@@ -871,7 +872,10 @@ void VoipStack::set_call_state_(CallState new_state) {
       break;
     case CallState::IN_CALL:
       this->publish_last_reason_("");
-      this->defer([this, trigger_peer]() { this->in_call_trigger_.trigger(trigger_peer); });
+      this->defer([this, trigger_peer, call_id = trigger_call.call_id]() {
+        if (this->is_in_call() && this->get_current_call_id_() == call_id)
+          this->in_call_trigger_.trigger(trigger_peer);
+      });
       break;
     case CallState::TERMINATING:
     case CallState::BUSY:
@@ -1217,6 +1221,7 @@ void VoipStack::on_sip_signal_received_(const SipSignal &msg) {
 #ifdef USE_ESPHOME_VOIP_PAGING
       automatic = !msg.paging_manual_answer && (automatic || msg.paging_auto_answer);
 #endif
+      this->incoming_auto_answered_.store(automatic, std::memory_order_release);
       if (automatic) {
         this->complete_incoming_answer_(true);
       } else {

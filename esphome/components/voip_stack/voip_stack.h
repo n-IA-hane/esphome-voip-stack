@@ -349,6 +349,12 @@ class VoipStack : public Component {
   // Auto-answer control (for incoming calls)
   void set_auto_answer(bool enabled);
   bool is_auto_answer() const { return this->auto_answer_; }
+  // Inspect the active automatic answer, including paging with a microphone path.
+  // A delayed offer only establishes the actual transmit direction in the ACK.
+  bool was_auto_answered() const {
+    return this->is_in_call() && this->incoming_auto_answered_.load(std::memory_order_acquire) &&
+           this->get_current_tx_audio_format_().is_valid();
+  }
   void set_do_not_disturb(bool enabled);
   bool is_do_not_disturb() const { return this->do_not_disturb_; }
 
@@ -774,6 +780,7 @@ class VoipStack : public Component {
   bool incoming_setup_pending_{false};
   bool incoming_media_answer_pending_{false};
   bool incoming_answer_accepted_{false};
+  std::atomic<bool> incoming_auto_answered_{false};
 
   // Transport configuration (set from YAML before setup()). Defaults:
   TransportType protocol_{TransportType::UDP};

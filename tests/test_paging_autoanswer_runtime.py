@@ -82,7 +82,13 @@ int main(int argc,char**argv){
 @pytest.mark.parametrize("authorized", [False, True])
 def test_actual_fsm_honors_only_this_call_without_changing_global_setting(tmp_path, authorized):
     code = tmp_path / "paging_fsm.cpp"
-    code.write_text(incoming_source() + r'''
+    header = (SOURCE / "voip_stack.h").read_text()
+    app = incoming_source().replace("struct VoipStack {", "struct VoipStack {\n" +
+        block(header, "bool is_in_call() const") + "\n" + block(header, "bool was_auto_answered() const"))
+    app = app.replace("void set_current_media_formats_(const AudioFormat&,const AudioFormat&,const AudioFormat&,const AudioFormat&){}",
+        "AudioFormat tx; AudioFormat get_current_tx_audio_format_()const{return tx;}"
+        "void set_current_media_formats_(const AudioFormat&,const AudioFormat&,const AudioFormat&t,const AudioFormat&){tx=t;}")
+    code.write_text(app + r'''
 int main(int argc,char**argv){
  assert(argc==2);
  VoipStack phone;phone.auto_answer_=false;
@@ -92,7 +98,38 @@ int main(int argc,char**argv){
  audio_format_list_default(&invite.caller_tx_formats);audio_format_list_default(&invite.caller_rx_formats);
  phone.on_sip_signal_received_(invite);phone.drain();
  assert(!phone.auto_answer_);
+ assert(phone.was_auto_answered()==invite.paging_auto_answer);
  assert(phone.call_state_==(invite.paging_auto_answer?CallState::IN_CALL:CallState::RINGING));
+ if(!invite.paging_auto_answer)phone.complete_incoming_answer_(true);
+ phone.auto_answer_=true;
+ assert(phone.is_in_call()&&phone.was_auto_answered()==invite.paging_auto_answer);
+ auto hangup=[&](){
+  SipSignal bye;bye.type=SipSignalType::BYE;bye.call_id=invite.call_id;
+  phone.on_sip_signal_received_(bye);phone.drain();
+  assert(!phone.was_auto_answered()&&!phone.incoming_auto_answered_);
+ };
+ hangup();
+ invite.call_id="registered";invite.from_registered_account=true;invite.paging_auto_answer=false;
+ phone.on_sip_signal_received_(invite);phone.drain();phone.auto_answer_=false;
+ assert(phone.was_auto_answered());hangup();
+ invite.call_id="listen";invite.paging_auto_answer=true;invite.caller_rx_formats.count=0;
+ phone.on_sip_signal_received_(invite);phone.drain();
+ assert(phone.is_in_call()&&!phone.was_auto_answered());hangup();
+ invite.call_id="delayed";invite.media_answer_pending=true;
+ audio_format_list_default(&invite.caller_rx_formats);
+ phone.on_sip_signal_received_(invite);phone.drain();
+ assert(phone.call_state_==CallState::CONNECTING&&!phone.was_auto_answered());
+ SipSignal ack;ack.type=SipSignalType::MEDIA_READY;ack.call_id=invite.call_id;
+ ack.selected_rx_format=invite.caller_tx_formats.formats[0];ack.selected_tx_format=disabled_audio_format();
+ phone.on_sip_signal_received_(ack);phone.drain();
+ assert(phone.is_in_call()&&!phone.was_auto_answered());hangup();
+ invite.media_answer_pending=false;invite.paging_auto_answer=false;phone.auto_answer_=true;
+ invite.call_id="manual";invite.paging_manual_answer=true;
+ audio_format_list_default(&invite.caller_rx_formats);
+ phone.on_sip_signal_received_(invite);phone.drain();
+ assert(phone.call_state_==CallState::RINGING);
+ phone.complete_incoming_answer_(true);phone.drain();
+ assert(phone.is_in_call()&&!phone.was_auto_answered());
 }
 ''')
     binary = tmp_path / "paging_fsm"

@@ -26,6 +26,7 @@ struct VoipStack{
  std::string current_call_id_,current_caller_route_id_,current_caller_name_,current_dest_route_id_,current_dest_name_,current_dialed_dest_name_;
  std::string last_terminal_call_id_,last_terminal_caller_name_,last_terminal_dest_name_,last_terminal_direction_,last_reason_;
  int last_terminal_tx_audio_format_=0,last_terminal_rx_audio_format_=0;
+ std::atomic<bool> incoming_auto_answered_{false};
  bool incoming_setup_pending_=false,incoming_media_answer_pending_=false,incoming_answer_accepted_=false,ha_media_fallback_pending_=false;
  struct CurrentMediaFormats{int tx=48000,rx=16000;};
  struct CallSnapshot{std::string call_id,caller_route,caller_name,dest_route,dest_name,dialed_dest_name;};

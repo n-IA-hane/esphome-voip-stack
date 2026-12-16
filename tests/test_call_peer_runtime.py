@@ -37,6 +37,7 @@ struct VoipStack{
  std::string device_name_="Device",device_route_id_="esp",selected="Selected other";
  std::string current_call_id_,current_caller_route_id_,current_caller_name_,current_dest_route_id_,current_dest_name_,current_dialed_dest_name_;
  std::string pending_dialplan_target_,last_reason_,last_terminal_direction_,last_terminal_dest_name_,last_published_destination_="Casa";
+ std::atomic<bool> incoming_auto_answered_{false};
  bool incoming_setup_pending_=false,incoming_media_answer_pending_=false,incoming_answer_accepted_=false;
  Trigger destination_changed_trigger_,peer_changed_trigger_,calling_trigger_,dest_ringing_trigger_,ringing_trigger_,in_call_trigger_,idle_trigger_,state_callback_;
  unsigned snapshots=0,media_actions=0,published=0,audio_notifications=0;std::atomic<unsigned>wakes{0};std::string caller_published;
@@ -53,6 +54,7 @@ struct VoipStack{
  void publish_caller_(const std::string&name){caller_published=name;}
  bool ignore_if_idle_or_stale_(const char*,const std::string&)const;
  void reset_peer_audio_watchdog_(bool){++media_actions;}
+ bool is_in_call()const{return call_state_==CallState::IN_CALL;}
  void set_call_state_(CallState);static void transport_sip_signal_callback_(void*,SipSignal);
  void on_sip_signal_received_(const SipSignal&msg){const auto&in_call_id=msg.call_id;switch(msg.type){CASE}}
 };
@@ -89,6 +91,12 @@ int main(){
  signal.call_id="incoming";signal.connected_route="104";signal.connected_name="Reception";signal.media_source_changed=false;
  deliver(p,signal);p.pump();assert(p.get_active_peer_name()=="Reception"&&p.caller_published=="Reception"&&p.current_dest_name_=="Managed label");
  assert(p.in_call_trigger_.calls==2&&p.idle_trigger_.calls==1&&p.media_actions==1);
+ // A queued callback must never inspect the automatic answer of a later call.
+ p.clear_call_identity_();p.set_call_state_(CallState::IDLE);
+ p.set_call_identity_("old","caller","Device","esp","Managed label");p.set_call_state_(CallState::IN_CALL);
+ p.clear_call_identity_();p.set_call_state_(CallState::IDLE);
+ p.set_call_identity_("new","caller","Device","esp","Managed label");p.set_call_state_(CallState::IN_CALL);
+ p.pump();assert(p.in_call_trigger_.calls==3);
 }
 '''
     source = tmp_path / "peer.cpp"
