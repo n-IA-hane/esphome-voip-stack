@@ -1,13 +1,11 @@
 # Changelog
 
-## Unreleased
+## 2026.12.1
 
-- Default to fixed-point Opus encoding on ESP32-S3. This addresses a transmit
-  task stack overflow and slow outgoing audio during 48 kHz calls reported in
+- 17 December fix for ESP32-S3 phones that transmit Opus. Fixed-point encoding
+  prevents the transmit stack overflow reproduced while investigating
   [Intercom issue 193](https://github.com/n-IA-hane/esphome-intercom/issues/193).
   Explicit codec settings still take precedence.
-
-## 2026.12.1
 
 - **Breaking change.** VoIP Stack and LDAP Directory require ESPHome 2026.12.0
   or newer. Update the builder before rebuilding standalone firmware.
