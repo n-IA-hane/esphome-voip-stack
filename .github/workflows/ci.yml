@@ -96,7 +96,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           repository: n-IA-hane/esphome-video-renderer
-          ref: 9d194a07733d8a7419c536cbddbe001f2f8253b7
+          ref: dev
           path: .test-deps/esphome-video-renderer
 
       - name: Fetch the real camera consumer contract
@@ -163,7 +163,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           repository: n-IA-hane/esphome-video-renderer
-          ref: 9d194a07733d8a7419c536cbddbe001f2f8253b7
+          ref: dev
           path: .test-deps/esphome-video-renderer
       - name: Install consumer test dependencies
         run: python -m pip install -r .test-deps/esphome-video-renderer/requirements-dev.txt
