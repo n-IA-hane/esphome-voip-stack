@@ -1315,6 +1315,23 @@ Opus PCM accepts 8/12/16/24/48 kHz and 10/20 ms frames. RTP always advertises
 `opus/48000/2`, including mono streams, as required by
 [RFC 7587](https://www.rfc-editor.org/rfc/rfc7587.html#section-7).
 The validator rejects FULL/P4 Opus configurations.
+
+On ESP32-S3, declaring Opus for transmission selects fixed-point arithmetic
+by default, even when Opus is the second choice. This keeps the encoder
+within the transmit task's stack budget at 48 kHz. Receive-only phones keep
+ESPHome's decoder default. The codec setting is shared across the firmware.
+An explicit floating-point override takes precedence and triggers a warning.
+
+If a phone running 2026.12.1 restarts after answering an Opus call, add
+this top-level setting and rebuild the firmware. Keep the existing task
+stack sizes and packet times.
+
+```yaml
+audio:
+  codecs:
+    opus:
+      floating_point: false
+```
 See the [codec guide](https://github.com/n-IA-hane/esphome-intercom/blob/dev/docs/ESP_AUDIO_CODECS.md)
 for declaration, package defaults, resource implications and migration.
 

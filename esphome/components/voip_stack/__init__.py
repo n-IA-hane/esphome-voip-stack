@@ -934,13 +934,13 @@ def _final_validate(config):
                 if decoded > 2048:
                     raise cv.Invalid("RTP receive mapping exceeds the fixed 2048-byte decode buffer at its declared maximum duration")
 
-    opus_enabled = any(
-        fmt[CONF_AUDIO_CODEC] == AUDIO_CODEC_OPUS
-        for key, extra in ((CONF_TX, CONF_TX_FORMATS), (CONF_RX, CONF_RX_FORMATS))
-        if audio_cfg[key] is not None
-        for fmt in (audio_cfg[key], *audio_cfg[extra])
+    opus_tx = tx_fmt is not None and any(
+        fmt[CONF_AUDIO_CODEC] == AUDIO_CODEC_OPUS for fmt in (tx_fmt, *audio_cfg[CONF_TX_FORMATS])
     )
-    if opus_enabled:
+    opus_rx = rx_fmt is not None and any(
+        fmt[CONF_AUDIO_CODEC] == AUDIO_CODEC_OPUS for fmt in (rx_fmt, *audio_cfg[CONF_RX_FORMATS])
+    )
+    if opus_tx or opus_rx:
         for key, extra in ((CONF_TX, CONF_TX_FORMATS), (CONF_RX, CONF_RX_FORMATS)):
             if audio_cfg[key] is not None:
                 _validate_opus_geometry([audio_cfg[key], *audio_cfg[extra]], receive=key == CONF_RX)
@@ -1011,9 +1011,20 @@ def _final_validate(config):
     if "wifi" in fv.full_config.get():
         wifi.enable_runtime_roaming_suppression()
     _consume_voip_sockets(config)
-    if opus_enabled:
+    if opus_tx or opus_rx:
         # Request the shared codec before ESPHome generates its audio component.
         audio.request_opus_support()
+    if opus_tx and esp32.get_esp32_variant() == esp32.VARIANT_ESP32S3:
+        # The S3 floating-point encoder can exhaust voip_tx and miss the packet deadline.
+        opus = fv.full_config.get().get(CONF_AUDIO, {}).get(CONF_AUDIO_CODECS, {}).get(AUDIO_CODEC_OPUS, {})
+        floating_point = opus.get("floating_point", esp32.user_sdkconfig_bool("CONFIG_OPUS_FLOATING_POINT"))
+        if floating_point is None:
+            esp32.add_idf_sdkconfig_option("CONFIG_OPUS_FLOATING_POINT", False)
+        elif floating_point:
+            _LOGGER.warning(
+                "ESP32-S3 Opus transmission with floating_point enabled can overflow voip_tx "
+                "and interrupt calls. Set audio.codecs.opus.floating_point to false."
+            )
     return config
 
 

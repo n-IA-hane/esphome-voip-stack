@@ -2,8 +2,18 @@
 
 ## Unreleased
 
+- Default to fixed-point Opus encoding on ESP32-S3. This addresses a transmit
+  task stack overflow and slow outgoing audio during 48 kHz calls reported in
+  [Intercom issue 193](https://github.com/n-IA-hane/esphome-intercom/issues/193).
+  Explicit codec settings still take precedence.
+
+## 2026.12.1
+
 - **Breaking change.** VoIP Stack and LDAP Directory require ESPHome 2026.12.0
   or newer. Update the builder before rebuilding standalone firmware.
+
+- Use `was_auto_answered()` in `on_in_call` to detect automatic answers
+  with negotiated microphone transmission, including two-way paging.
 
 - Optionally [suppress background noise on outgoing calls](esphome/components/voip_stack/README.md#optional-call-microphone-noise-suppression)
   with `tx_noise_suppression: nsnet2` or `nsnet3`. These experimental filters
@@ -28,7 +38,7 @@
   remain effective; the worker closes its own socket without relying on UDP
   shutdown support.
 
-## 2026.12.0-dev
+## 2026.12.0
 
 Changes since stable **2026.11.0**.
 

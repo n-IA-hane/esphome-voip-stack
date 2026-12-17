@@ -37,7 +37,7 @@ jobs:
       - name: Install test dependencies
         run: >-
           python -m pip install
-          "esphome @ git+https://github.com/esphome/esphome.git@ab3a972e4143dc1e7255253b0943829ee3fae25b"
+          "esphome @ git+https://github.com/esphome/esphome.git@96ac1ea5ace2297abaa705608b70e30861b324ae"
           pytest==9.0.3
           ruff==0.15.21
           ldap3==2.9.1
@@ -219,7 +219,7 @@ jobs:
         with:
           python-version: "3.14"
       - name: Install official ESPHome
-        run: python -m pip install "esphome @ git+https://github.com/esphome/esphome.git@ab3a972e4143dc1e7255253b0943829ee3fae25b"
+        run: python -m pip install "esphome @ git+https://github.com/esphome/esphome.git@96ac1ea5ace2297abaa705608b70e30861b324ae"
       - name: Compile and link the audio firmware
         env:
           CONFIGURATION: ${{ matrix.configuration }}

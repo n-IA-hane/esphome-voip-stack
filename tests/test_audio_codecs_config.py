@@ -92,7 +92,7 @@ def test_real_codegen_gates_g722_and_pins_official_backend(tmp_path, g722, varia
         assert (version.get("version") if isinstance(version, dict) else version) == "2.7.0"
 
 
-@pytest.mark.parametrize("direction", ["tx", "rx", "duplex", "shared", "media-only"])
+@pytest.mark.parametrize("direction", ["tx", "rx", "duplex", "shared", "media-only", "fallback-tx", "fixed", "raw-float", "raw-fixed"])
 def test_opus_follows_esphome_audio(tmp_path, direction):
     """ESPHome owns Opus for both SIP and media, regardless of component order."""
     config = yaml.safe_load((ROOT / "tests/g722_duplex_base.yaml").read_text())
@@ -109,6 +109,14 @@ def test_opus_follows_esphome_audio(tmp_path, direction):
     if direction == "media-only":
         codec["rx"].append(pcm(16000, 20))
     config["voip_stack"]["audio"]["codecs"] = [codec]
+    if direction == "fallback-tx":
+        config["voip_stack"]["audio"]["codecs"].insert(0, {"codec": "pcm", "tx": [pcm(16000, 20)]})
+    if direction in ("raw-float", "raw-fixed"):
+        config["esp32"]["framework"]["sdkconfig_options"] = {
+            "CONFIG_OPUS_FLOATING_POINT": "y" if direction == "raw-float" else "n"
+        }
+    if direction == "fixed":
+        config["audio"] = {"codecs": {"opus": {"floating_point": False}}}
     if direction in ("shared", "media-only"):
         config = {"audio": {"codecs": {"opus": {"floating_point": True}}}, **config}
     path = tmp_path / "phone.yaml"
@@ -124,5 +132,12 @@ def test_opus_follows_esphome_audio(tmp_path, direction):
     manifest = next(tmp_path.rglob("src/idf_component.yml"))
     dependency = yaml.safe_load(manifest.read_text())["dependencies"]["esphome/micro-opus"]
     assert not isinstance(dependency, dict) or "git" not in dependency
-    if direction in ("shared", "media-only"):
-        assert "CONFIG_OPUS_FLOATING_POINT=y" in next(tmp_path.rglob("sdkconfig*.esphomeinternal")).read_text()
+    sdkconfig = next(tmp_path.rglob("sdkconfig*.esphomeinternal")).read_text()
+    warning = "floating_point enabled can overflow voip_tx"
+    assert (warning in result.stderr) == (direction in ("shared", "raw-float"))
+    if direction in ("shared", "media-only", "raw-float"):
+        assert "CONFIG_OPUS_FLOATING_POINT=y" in sdkconfig
+    elif direction == "rx":
+        assert "CONFIG_OPUS_FLOATING_POINT" not in sdkconfig
+    else:
+        assert "CONFIG_OPUS_FLOATING_POINT=n" in sdkconfig
