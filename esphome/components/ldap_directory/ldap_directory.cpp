@@ -197,6 +197,9 @@ void LdapDirectory::worker_run_() {
     ok = client.bind(dn, cfg.password, this->timeout_ms_) && generation == this->generation_.load();
     Search search;
     search.base_dn = cfg.base_dn; search.filter = cfg.filter; search.size_limit = MAX_SEARCH_RESULTS;
+#ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
+    search.attributes.emplace_back("businessCategory");
+#endif
     ok = ok && client.search_each(search, [this, &cfg, &own, &discarded, generation](Entry &&entry) {
       if (generation != this->generation_.load()) return false;
       // Subtree searches may include the organizational-unit container.
@@ -211,6 +214,13 @@ void LdapDirectory::worker_run_() {
       voip_stack::ContactEntry contact;
       contact.id = std::move(mapped.id); contact.name = std::move(mapped.name);
       contact.number = std::move(mapped.number);
+#ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
+      {
+        std::string photo_url, categories;
+        map_contact_media(entry, &photo_url, &categories);
+        contact.photo_url = std::move(photo_url); contact.categories = std::move(categories);
+      }
+#endif
       contact.route = mapped.uri.empty() ? std::move(mapped.user) : std::move(mapped.uri);
       // Do not spend a bounded stage slot on our own account. Commit also
       // verifies the current account identity when the main loop consumes it.

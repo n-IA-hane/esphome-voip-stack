@@ -14,8 +14,7 @@ from test_refer_dialog_runtime import block
 ROOT = Path(os.environ.get("VOIP_TEST_PRODUCTION_ROOT", Path(__file__).resolve().parents[1]))
 
 
-@pytest.fixture(scope="module")
-def owner_binary(tmp_path_factory):
+def build_owner(tmp_path_factory, extra=()):
     folder = tmp_path_factory.mktemp("ldap-owner-wire")
     adapter = write_adapter(folder)
     source = r'''
@@ -140,6 +139,14 @@ int main(int argc,char**argv){
   assert(contact&&contact->name=="New"&&contact->number=="102"&&contact->kind==voip_stack::ContactKind::CONTACT&&contact->auto_blf&&contact->account_id=="ha");
   assert(contact->route=="sip:Caff%C3%A8%2020%25%40Casa%2C1@pbx.example.test");
   assert(phone.publications==initial_publications+1);
+ }else if(mode=="photo"){
+  const auto*contact=phone.phonebook_.find_id("entry-new");
+  assert(contact&&directory.updated_.calls==1&&phone.publications==initial_publications+1);
+  assert(contact->route=="sip:Caff%C3%A8%2020%25%40Casa%2C1@pbx.example.test");
+#ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
+  assert(contact->photo_url=="http://192.0.2.10:8123/api/voip_stack/contact_photo/tok/a.jpg");
+  assert(contact->categories=="Family\nKids"&&voip_stack::contact_has_category(*contact,"Kids"));
+#endif
  }else if(mode=="empty"){
   assert(directory.updated_.calls==1&&phone.phonebook_.size()==1&&phone.phonebook_.find("Manual"));
   assert(phone.publications==initial_publications+1);
@@ -177,13 +184,23 @@ int main(int argc,char**argv){
     binary = folder / "owner"
     built = subprocess.run(["g++", "-std=c++17", "-O1", "-g", "-pthread",
         "-fsanitize=address,undefined", "-fno-pie", "-no-pie", "-DUSE_ESP32",
-        "-DUSE_ESPHOME_VOIP_DIRECTORY", "-DUSE_ESPHOME_VOIP_CONTACT_METADATA", "-DUSE_PHONE_CLIENT_TLS",
+        "-DUSE_ESPHOME_VOIP_DIRECTORY", "-DUSE_ESPHOME_VOIP_CONTACT_METADATA", "-DUSE_PHONE_CLIENT_TLS", *extra,
         "-I", str(folder), "-I", str(ROOT), str(cpp), str(adapter),
         str(ldap / "ldap_protocol.cpp"), str(ldap / "directory_contact.cpp"),
         str(ROOT / "esphome/components/phone_client/net_stream.cpp"),
         "-lssl", "-lcrypto", "-o", str(binary)], capture_output=True, text=True, timeout=90)
     assert built.returncode == 0, built.stderr
     return binary
+
+
+@pytest.fixture(scope="module")
+def owner_binary(tmp_path_factory):
+    return build_owner(tmp_path_factory)
+
+
+@pytest.fixture(scope="module")
+def photo_owner_binary(tmp_path_factory):
+    return build_owner(tmp_path_factory, ("-DUSE_ESPHOME_VOIP_CONTACT_PHOTO",))
 
 
 @pytest.fixture(scope="module")
@@ -214,7 +231,10 @@ def message(stream):
         return decoded
 
 
-def response(mid, operation, code=0, *, bad=False, row=None):
+PHOTO = "http://192.0.2.10:8123/api/voip_stack/contact_photo/tok/a.jpg"
+
+
+def response(mid, operation, code=0, *, bad=False, row=None, media=False):
     from ldap3.protocol.rfc4511 import LDAPMessage
     from pyasn1.codec.ber.encoder import encode
     packet = LDAPMessage()
@@ -223,10 +243,16 @@ def response(mid, operation, code=0, *, bad=False, row=None):
     if operation == "searchResEntry":
         identifier = "entry-new" if row is None else f"row-{row:03d}"
         entry["object"] = f"uid={identifier},ou=phonebook,dc=voip"
-        for index, (name, value) in enumerate({"uid": identifier, "cn": "New" if row is None else f"Phone {row:03d}", "telephoneNumber": "102",
-            "labeledURI": "sip:bad%00@pbx" if bad else "sip:Caff%C3%A8%2020%25%40Casa%2C1@pbx.example.test" if row is None else f"sip:phone-{row:03d}@pbx.example.test", "ou": "contact"}.items()):
+        attributes = {"uid": identifier, "cn": "New" if row is None else f"Phone {row:03d}", "telephoneNumber": "102",
+            "labeledURI": "sip:bad%00@pbx" if bad else "sip:Caff%C3%A8%2020%25%40Casa%2C1@pbx.example.test" if row is None else f"sip:phone-{row:03d}@pbx.example.test", "ou": "contact"}
+        if media:
+            # HA's managed directory: the photo link may precede the SIP route.
+            attributes["labeledURI"] = [PHOTO + " photo", attributes["labeledURI"]]
+            attributes["businessCategory"] = ["Family", "Kids"]
+        for index, (name, value) in enumerate(attributes.items()):
             entry["attributes"][index]["type"] = name
-            entry["attributes"][index]["vals"][0] = value
+            for position, item in enumerate(value if isinstance(value, list) else [value]):
+                entry["attributes"][index]["vals"][position] = item
     else:
         entry["resultCode"], entry["matchedDN"], entry["diagnosticMessage"] = code, "", ""
     return encode(packet)
@@ -302,3 +328,34 @@ def test_real_peer_atomic_snapshot_failure_manual_and_generation(owner_binary, t
         assert result.stdout.startswith("PASS " + mode)
         if scenario == "all-invalid-256":
             assert "publications=0 invalid=256 " in result.stdout
+
+
+@pytest.mark.parametrize("enabled", [False, True], ids=["default", "contact-photos"])
+def test_contact_photos_request_categories_and_keep_media_only_when_enabled(owner_binary, photo_owner_binary, enabled):
+    with socket.socket() as listener, ThreadPoolExecutor(max_workers=1) as executor:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(5)
+
+        def peer():
+            stream, _ = listener.accept()
+            with stream:
+                stream.settimeout(3)
+                bind = message(stream)
+                stream.sendall(response(int(bind["messageID"]), "bindResponse"))
+                search = message(stream)
+                requested = [str(name) for name in search["protocolOp"]["searchRequest"]["attributes"]]
+                mid = int(search["messageID"])
+                stream.sendall(response(mid, "searchResEntry", media=True))
+                stream.sendall(response(mid, "searchResDone"))
+                assert message(stream)["protocolOp"].getName() == "unbindRequest"
+                return requested
+
+        pending = executor.submit(peer)
+        binary = photo_owner_binary if enabled else owner_binary
+        result = subprocess.run([binary, "photo", str(listener.getsockname()[1]), "0", "unused"],
+                                capture_output=True, text=True, timeout=6)
+        requested = pending.result(timeout=5)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert requested[:6] == ["uid", "cn", "displayName", "telephoneNumber", "labeledURI", "ou"]
+    assert requested[6:] == (["businessCategory"] if enabled else [])

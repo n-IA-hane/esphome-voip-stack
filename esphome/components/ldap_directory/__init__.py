@@ -143,6 +143,7 @@ CONFIG_SCHEMA = cv.All(cv.require_esphome_version(2026, 12, 0), cv.Schema({
     cv.Optional("buffer_in_psram", default=True): cv.boolean,
     cv.Optional("api_actions", default=False): cv.boolean,
     cv.Optional("managed_by_ha", default=False): cv.boolean,
+    cv.Optional("contact_photos", default=False): cv.boolean,
     cv.Optional("on_update"): automation.validate_automation(),
     cv.Optional("on_error"): automation.validate_automation(),
     cv.Optional("on_truncated"): automation.validate_automation(),
@@ -185,6 +186,8 @@ async def to_code(config):
         esp32.add_idf_sdkconfig_option("CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY", True)
     if config["api_actions"]:
         cg.add_define("USE_LDAP_DIRECTORY_API")
+    if config["contact_photos"]:
+        cg.add_define("USE_ESPHOME_VOIP_CONTACT_PHOTO")
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
     parent = await cg.get_variable(config["voip_stack_id"])

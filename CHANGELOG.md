@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Show contact photos and filter contacts by category on a display. With
+  `contact_photos: true`, LDAP Directory keeps each contact's photo link and
+  categories; `contact_has_category(*contact, "Kids")` picks one category.
+  See [LDAP directory](docs/LDAP_DIRECTORY.md).
+
 ## 2026.12.1
 
 - 17 December fix for ESP32-S3 phones that transmit Opus. Fixed-point encoding
