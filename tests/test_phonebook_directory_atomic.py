@@ -2,6 +2,8 @@
 from pathlib import Path
 import subprocess
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -64,6 +66,60 @@ int main(){
         "-fsanitize=address,undefined", "-fno-pie", "-no-pie", "-DUSE_ESP32", "-DUSE_ESPHOME_VOIP_DIRECTORY",
         "-DUSE_ESPHOME_VOIP_CONTACT_METADATA", "-I", str(ROOT), str(source), "-o", str(binary)],
         capture_output=True, text=True, timeout=30)
+    assert built.returncode == 0, built.stderr
+    result = subprocess.run([binary], capture_output=True, text=True, timeout=5)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("external", [False, True], ids=["internal", "signaling-psram"])
+def test_contact_photo_and_categories_are_phonebook_content(tmp_path, external):
+    source = tmp_path / "photo.cpp"
+    source.write_text(r'''
+#include "esphome/components/voip_stack/phonebook.h"
+#include <cassert>
+using namespace esphome::voip_stack;
+int main(){
+ Phonebook book;int ldap;
+ ContactEntry alice;alice.id="alice";alice.name="Alice Example";alice.route="sip:alice@192.0.2.4";
+ alice.photo_url="http://192.0.2.10:8123/api/voip_stack/contact_photo/tok/a.jpg";alice.categories="Family\nKids";
+ assert(book.replace_directory(&ldap,{alice})==DirectoryCommitResult::APPLIED);
+ assert(book.replace_directory(&ldap,{alice})==DirectoryCommitResult::UNCHANGED);
+ // A new photo or category is a phonebook change, so on_phonebook_update fires.
+ auto pictured=alice;pictured.photo_url="http://192.0.2.10:8123/api/voip_stack/contact_photo/tok/b.jpg";
+ assert(book.replace_directory(&ldap,{pictured})==DirectoryCommitResult::APPLIED);
+ assert(book.find_id("alice")->photo_url==pictured.photo_url);
+ auto moved=pictured;moved.categories="Family";
+ assert(book.replace_directory(&ldap,{moved})==DirectoryCommitResult::APPLIED);
+ assert(!contact_has_category(*book.find_id("alice"),"Kids"));
+ assert(contact_has_category(pictured,"Kids")&&contact_has_category(pictured,"Family"));
+ for(const char *other:{"kids","Kid","Kidsroom","","Family\nKids","amily"})assert(!contact_has_category(pictured,other));
+ ContactEntry plain;assert(!contact_has_category(plain,"Kids")&&!contact_has_category(plain,""));
+ ContactEntry manual;manual.id="bob";manual.name="Bob Example";manual.route="100";
+ assert(book.add_entry(manual)==AddResult::Added);
+ auto photographed=manual;photographed.endpoint_type=ContactEndpointType::SIP;photographed.ip="192.0.2.5";photographed.port=5060;photographed.photo_url="https://example.test/b.jpg";
+ assert(book.add_entry(photographed)==AddResult::Upgraded);
+ assert(book.find_id("bob")->photo_url=="https://example.test/b.jpg");
+}
+''')
+    helper = tmp_path / "esphome/core/helpers.h"
+    helper.parent.mkdir(parents=True)
+    # Host stand-in for ESPHome's allocator behind the PSRAM text wrapper.
+    helper.write_text("""#pragma once
+#include <cstdlib>
+namespace esphome { template<class T>struct RAMAllocator {
+ using value_type=T; enum { ALLOC_EXTERNAL=1 }; unsigned flags;
+ explicit RAMAllocator(unsigned value=0):flags(value){}
+ T*allocate(size_t n){return static_cast<T*>(std::malloc(n*sizeof(T)));}
+ void deallocate(T*p,size_t){std::free(p);}
+}; }
+""")
+    binary = tmp_path / "photo"
+    built = subprocess.run(["g++", "-std=c++17", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
+        "-fsanitize=address,undefined", "-fno-pie", "-no-pie", "-DUSE_ESP32", "-DUSE_ESPHOME_VOIP_DIRECTORY",
+        "-DUSE_ESPHOME_VOIP_CONTACT_METADATA", "-DUSE_ESPHOME_VOIP_CONTACT_PHOTO",
+        *(["-DUSE_ESPHOME_VOIP_STACK_SIGNALING_PSRAM"] if external else []), "-I", str(tmp_path), "-I", str(ROOT),
+        str(source),
+        "-o", str(binary)], capture_output=True, text=True, timeout=30)
     assert built.returncode == 0, built.stderr
     result = subprocess.run([binary], capture_output=True, text=True, timeout=5)
     assert result.returncode == 0, result.stdout + result.stderr

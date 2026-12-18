@@ -97,6 +97,11 @@ struct ContactEntry {
 #ifdef USE_ESPHOME_VOIP_DIRECTORY
   const void *provider{nullptr};
 #endif
+#ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
+  // Directory display media: an http(s) photo link and '\n'-separated categories.
+  ContactText photo_url;
+  ContactText categories;
+#endif
 #ifdef USE_ESPHOME_VOIP_CONTACT_METADATA
   std::string_view stable_id() const {
     if (!this->id.empty()) return {this->id.data(), this->id.size()};
@@ -113,6 +118,21 @@ struct ContactEntry {
 inline bool contact_can_auto_blf(const ContactEntry &entry) {
   return entry.auto_blf && (entry.kind == ContactKind::ESP || entry.kind == ContactKind::SIP_ACCOUNT ||
       entry.kind == ContactKind::BROWSER || entry.kind == ContactKind::CONTACT);
+}
+#endif
+
+#ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
+/// Exact, case-sensitive match against one of the contact's categories.
+inline bool contact_has_category(const ContactEntry &entry, std::string_view category) {
+  if (category.empty() || category.find('\n') != std::string_view::npos) return false;
+  std::string_view rest(entry.categories.data(), entry.categories.size());
+  while (!rest.empty()) {
+    const size_t end = rest.find('\n');
+    if (rest.substr(0, end) == category) return true;
+    if (end == std::string_view::npos) break;
+    rest.remove_prefix(end + 1);
+  }
+  return false;
 }
 #endif
 
@@ -627,6 +647,10 @@ class Phonebook {
       existing.account_id = incoming.account_id;
       existing.id = incoming.id;
 #endif
+#ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
+      existing.photo_url = incoming.photo_url;
+      existing.categories = incoming.categories;
+#endif
 #ifdef USE_ESPHOME_VOIP_DIRECTORY
       existing.provider = incoming.provider;
 #endif
@@ -647,6 +671,9 @@ class Phonebook {
            a.kind == b.kind && a.auto_blf == b.auto_blf &&
 #ifdef USE_ESPHOME_VOIP_CONTACT_METADATA
            a.id == b.id && a.account_id == b.account_id &&
+#endif
+#ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
+           a.photo_url == b.photo_url && a.categories == b.categories &&
 #endif
            a.origin == b.origin &&
 #ifdef USE_ESPHOME_VOIP_DIRECTORY
