@@ -150,5 +150,38 @@ int main(int argc, char **argv) {
   assert(map_contact(no_name, "pbx.example.test", 5060, false, &contact) && contact.name == std::string(63, 'a'));
   no_name.attributes.back().values[0] += '\n';
   assert(!map_contact(no_name, "pbx.example.test", 5060, false, &contact));
+  // HA publishes a photo link as an extra labeledURI value and categories as
+  // businessCategory. Neither may change routing or invalidate a contact.
+  const std::string photo = "http://192.0.2.10:8123/api/voip_stack/contact_photo/tok/abc.jpg";
+  Entry pictured{"uid=alice,dc=voip", {{"uid", {"alice"}}, {"displayName", {"Alice Example"}}, {"ou", {"contact"}},
+                                       {"labeledURI", {photo + " photo", "sip:alice@192.0.2.4"}},
+                                       {"businessCategory", {"Family", "Kids"}}}};
+  assert(map_contact(pictured, "pbx.example.test", 5060, false, &contact) && contact.uri == "sip:alice@192.0.2.4");
+  std::string photo_url = "stale", categories = "stale";
+  map_contact_media(pictured, &photo_url, &categories);
+  assert(photo_url == photo && categories == "Family\nKids");
+  pictured.attributes[3].values[0] = "HTTPS://192.0.2.10/x.jpg photo";
+  map_contact_media(pictured, &photo_url, nullptr);
+  assert(photo_url == "HTTPS://192.0.2.10/x.jpg");
+  for (const std::string &rejected : std::vector<std::string>{photo + " Photo", photo + " photo extra", photo, "ftp://192.0.2.10/x.jpg photo",
+                                     "http://192.0.2.10/\x01.jpg photo", "http://" + std::string(506, 'a') + " photo"}) {
+    pictured.attributes[3].values[0] = rejected;
+    map_contact_media(pictured, &photo_url, &categories);
+    assert(photo_url.empty() && categories == "Family\nKids");
+    assert(map_contact(pictured, "pbx.example.test", 5060, false, &contact));
+  }
+  pictured.attributes[3].values[0] = "http://" + std::string(505, 'a') + " photo";
+  map_contact_media(pictured, &photo_url, nullptr);
+  assert(photo_url.size() == CONTACT_PHOTO_URL_BYTES);
+  pictured.attributes[4].name = "businesscategory";
+  pictured.attributes[4].values = {"bad\nvalue", "", "Kids"};
+  map_contact_media(pictured, nullptr, &categories);
+  assert(categories == "Kids");
+  pictured.attributes[4].values.assign(5, std::string(64, 'c'));
+  map_contact_media(pictured, nullptr, &categories);
+  assert(categories.size() == 3 * 64 + 2 && categories.size() <= CONTACT_CATEGORIES_BYTES);
+  photo_url = categories = "stale";
+  map_contact_media(no_name, &photo_url, &categories);
+  assert(photo_url.empty() && categories.empty());
   std::cout << "PASS bounded BER/filter/framing/atomic failure/mapping" << '\n';
 }

@@ -88,4 +88,46 @@ bool map_contact(const Entry &entry, const std::string &default_host, uint16_t d
   return true;
 }
 
+namespace {
+bool same_name(const std::string &name, const char *expected) {
+  size_t i = 0;
+  for (; i < name.size() && expected[i] != '\0'; ++i)
+    if (std::tolower(static_cast<unsigned char>(name[i])) != expected[i]) return false;
+  return i == name.size() && expected[i] == '\0';
+}
+
+bool photo_link(const std::string &value, std::string *url) {
+  const size_t label = value.find(' ');
+  if (label == std::string::npos || value.compare(label + 1, std::string::npos, "photo") != 0) return false;
+  if (label > CONTACT_PHOTO_URL_BYTES) return false;
+  std::string scheme = value.substr(0, std::min<size_t>(label, 8));
+  std::transform(scheme.begin(), scheme.end(), scheme.begin(), [](unsigned char c) { return std::tolower(c); });
+  if (scheme.rfind("http://", 0) != 0 && scheme.rfind("https://", 0) != 0) return false;
+  for (size_t i = 0; i < label; ++i)
+    if (value[i] < 0x21 || value[i] > 0x7e) return false;
+  url->assign(value, 0, label);
+  return true;
+}
+}  // namespace
+
+void map_contact_media(const Entry &entry, std::string *photo_url, std::string *categories) {
+  if (photo_url != nullptr) photo_url->clear();
+  if (categories != nullptr) categories->clear();
+  bool found = false;
+  for (const auto &attribute : entry.attributes) {
+    if (photo_url != nullptr && !found && same_name(attribute.name, "labeleduri")) {
+      for (const auto &value : attribute.values)
+        if ((found = photo_link(value, photo_url))) break;
+    } else if (categories != nullptr && same_name(attribute.name, "businesscategory")) {
+      for (const auto &value : attribute.values) {
+        if (value.empty() || !voip_stack::sip_valid_text(value, voip_stack::SIP_NAME_BYTES)) continue;
+        const size_t needed = value.size() + (categories->empty() ? 0 : 1);
+        if (categories->size() + needed > CONTACT_CATEGORIES_BYTES) continue;
+        if (!categories->empty()) categories->push_back('\n');
+        categories->append(value);
+      }
+    }
+  }
+}
+
 }  // namespace esphome::ldap_directory
