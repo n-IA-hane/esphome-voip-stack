@@ -12,10 +12,9 @@
 #if defined(USE_ESPHOME_VOIP_CALLER_IMAGES) && defined(USE_ESPHOME_VOIP_REGISTRATION)
 namespace esphome::voip_stack {
 
-// The PBX serves one opaque capability per JPEG. Its HTTP(S) port is independent
-// of the SIP listener. The display checks its configured origin before fetching.
+// The PBX chooses its resource and HTTP(S) port. Only the display knows which
+// origins, paths and media types it can fetch.
 inline bool sip_caller_image_url(std::string_view url, std::string_view registrar) {
-  constexpr std::string_view prefix = "/api/voip_stack/contact_photo/";
   const size_t scheme = url.substr(0, 7) == "http://" ? 7 : url.substr(0, 8) == "https://" ? 8 : 0;
   if (scheme == 0 || url.size() > 512 || !sip_valid_host(registrar)) return false;
   url.remove_prefix(scheme);
@@ -34,15 +33,34 @@ inline bool sip_caller_image_url(std::string_view url, std::string_view registra
     }
     if (port == 0 || port > 65535) return false;
   }
-  url.remove_prefix(slash);
-  if (url.substr(0, prefix.size()) != prefix) return false;
-  url.remove_prefix(prefix.size());
-  // HA photo_token is unpadded base64url and the picture ID is 40 lowercase hex digits.
-  constexpr size_t token = 43, id = 40;
-  return url.size() == token + 1 + id + 4 && url[token] == '/' &&
-         url.substr(token + 1 + id) == ".jpg" &&
-         url.substr(0, token).find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") ==
-             url.npos && url.substr(token + 1, id).find_first_not_of("0123456789abcdef") == url.npos;
+
+  // RFC 3986 path and query syntax. Inspect escapes without changing the URL
+  // and reject control bytes, backslashes and parent directory segments.
+  constexpr std::string_view punctuation = "-._~!$&'()*+,;=:@/?";
+  bool path = true;
+  int dots = 0;
+  for (size_t i = slash; i < url.size(); ++i) {
+    unsigned char ch = url[i];
+    if (ch == '%') {
+      if (i + 2 >= url.size()) return false;
+      const auto hi = sip_hex_value(url[i + 1]), lo = sip_hex_value(url[i + 2]);
+      if (hi == 0xff || lo == 0xff) return false;
+      ch = static_cast<unsigned char>((hi << 4) | lo);
+      if (ch < 32 || ch == 127 || ch == '\\') return false;
+      i += 2;
+    } else if (ch >= 127 || (!std::isalnum(ch) && punctuation.find(ch) == punctuation.npos)) {
+      return false;
+    }
+    if (!path) continue;
+    if (ch == '/' || url[i] == '?') {
+      if (dots == 2) return false;
+      dots = 0;
+      if (url[i] == '?') path = false;
+    } else {
+      dots = ch == '.' && dots >= 0 ? dots + 1 : -1;
+    }
+  }
+  return dots != 2;
 }
 
 // RFC 3261 sections 7.3.1 and 20.9. A separate Call-Info may request auto-answer.
@@ -51,18 +69,22 @@ inline std::string_view sip_caller_image(std::string_view message, std::string_v
   std::string_view icon;
   sip_record_fields(message, "Call-Info", [&](std::string_view field) {
     while (!field.empty()) {
+      // Commas inside the angle-bracketed URI are data. Only a comma
+      // following the URI and its parameters separates two entries.
+      const auto open = field.find_first_not_of(" \t\r\n");
+      if (open == field.npos || field[open] != '<') break;
+      const auto close = field.find('>', open + 1);
+      if (close == field.npos) break;
+      const auto candidate = field.substr(open + 1, close - open - 1);
+      field.remove_prefix(close + 1);
       const auto item = sip_record_first_list_value(field);
       field.remove_prefix(item.size() + (item.size() < field.size()));
-      auto value = sip_record_trim(item);
-      const auto close = value.find('>');
-      if (value.empty() || value.front() != '<' || close == value.npos) continue;
-      auto parameter = sip_record_trim(value.substr(close + 1));
+      auto parameter = sip_record_trim(item);
       if (parameter.empty() || parameter.front() != ';') continue;
       parameter.remove_prefix(1);
       const auto eq = parameter.find('=');
       if (eq == parameter.npos || !sip_header_name_equal(sip_record_trim(parameter.substr(0, eq)), "purpose") ||
           !sip_header_name_equal(sip_record_trim(parameter.substr(eq + 1)), "icon")) continue;
-      const auto candidate = value.substr(1, close - 1);
       if (!icon.empty() || !sip_caller_image_url(candidate, registrar)) {
         icon = {};
         return false;

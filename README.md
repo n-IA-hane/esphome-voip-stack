@@ -396,9 +396,9 @@ ESP mailbox client.
 ### Incoming caller pictures
 
 On a phone with a display, add `caller_images: true` to the existing
-`voip_stack` block to let the display use a picture supplied by Home Assistant
-with the incoming call. This works without LDAP. The screen application
-fetches and draws the JPEG. See [caller image delivery](esphome/components/voip_stack/README.md#caller-image-delivery)
+`voip_stack` block to let the display use a picture link supplied by the PBX
+with the incoming call. This works without LDAP. The display application
+decides which images to fetch and draw. See [caller image delivery](esphome/components/voip_stack/README.md#caller-image-delivery)
 for the registration requirements, display hooks and URL checks.
 
 ### Per-call paging answer mode

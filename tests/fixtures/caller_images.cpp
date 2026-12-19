@@ -3,8 +3,8 @@ int main(int argc, char **argv) {
   assert(argc == 3);
   const bool tcp = std::string(argv[1]) == "tcp";
   const std::string scenario = argv[2];
-  const std::string path = "/api/voip_stack/contact_photo/" + std::string(41, 'A') + "_-/" +
-                           std::string(40, 'b') + ".jpg";
+  const std::string path = scenario == "pbx" ? "/portraits/rooms/Studio%20A,desk.png?size=small&v=2" :
+      "/api/voip_stack/contact_photo/" + std::string(41, 'A') + "_-/" + std::string(40, 'b') + ".jpg";
   const std::string url = "https://127.0.0.1:8443" + path;
   const std::string icon = "<" + url + ">;purpose=icon";
   const std::string manual = "<sip:room@phone.invalid>;answer-after=0";
@@ -14,6 +14,7 @@ int main(int argc, char **argv) {
     return std::string(sip_caller_image(record, "127.0.0.1"));
   };
   assert(parse("Call-Info: " + icon + ", " + manual) == url);
+  assert(parse("Call-Info: " + manual + ",\r\n " + icon) == url);
   assert(parse("Call-Info: " + icon + "\r\nCall-Info: " + icon).empty());
   assert(parse("Call-Info: " + icon + ";purpose=icon").empty());
   assert(parse("Content-Type: text/plain\r\n\r\nCall-Info: " + icon).empty());
@@ -21,8 +22,15 @@ int main(int argc, char **argv) {
   for (const auto &bad : {"http://127.0.0.1@other", "http://other@127.0.0.1", "http://127.0.0.1.evil",
                           "https://127.0.0.1:0", "http://127.0.0.1:65536", "ftp://127.0.0.1", "http://127.0.0.1/.."})
     assert(parse(std::string("Call-Info: <") + bad + path + ">;purpose=icon").empty());
-  for (const auto &tail : {"?q=x", "#x", "/x", "/../file", "%3f", "\\x"})
-    assert(parse("Call-Info: <" + url + tail + ">;purpose=icon").empty());
+  const std::string ordinary = "http://127.0.0.1/photos/caller";
+  for (const auto &tail : {"?q=x", "/x", "%3f", ";v=1", "/Jos%C3%A9", "/a,b"})
+    assert(parse("Call-Info: <" + ordinary + tail + ">;purpose=icon") == ordinary + tail);
+  for (const auto &tail : {"#x", "/../file", "/%2E%2e/file", "/%5C", "/%00", "/%0A", "%", "%2", "%zz",
+                           "\\x", " x", "\tx", "\"x", "|x", "\x7f", "\x80"})
+    assert(parse("Call-Info: <" + ordinary + tail + ">;purpose=icon").empty());
+  const auto longest = ordinary + std::string(512 - ordinary.size(), 'a');
+  assert(parse("Call-Info: <" + longest + ">;purpose=icon") == longest);
+  assert(parse("Call-Info: <" + longest + "a>;purpose=icon").empty());
 #endif
   Peer registrar(tcp), other(tcp);
   SipTransport sip;

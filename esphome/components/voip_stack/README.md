@@ -394,9 +394,8 @@ voip_stack:
 ```
 
 By default the option is off. When enabled the phone appends the product
-`Call-Info-Icon/1` to `ESPHome-VoIP-Stack` in the REGISTER User-Agent. A
-compatible Home Assistant PBX can then send a photo to that registration
-when a picture is available.
+`Call-Info-Icon/1` to `ESPHome-VoIP-Stack` in the REGISTER User-Agent.
+A PBX can use this capability to choose which phones receive a picture link.
 
 The phone accepts an icon only on an admitted initial INVITE addressed to
 that line's registered Contact user or account username. It checks the
@@ -408,10 +407,18 @@ caller name and From address never authorize a photo.
 The [Call-Info field](https://www.rfc-editor.org/rfc/rfc3261.html#section-20.9)
 must carry a single unambiguous `<URL>;purpose=icon` entry. The separate
 auto-answer header can coexist with it. The URL must use HTTP or HTTPS,
-match the configured registrar host exactly and point to
-`/api/voip_stack/contact_photo/{token}/{photo_id}.jpg`. The HTTP port
-may differ from the SIP port. Missing or invalid metadata leaves the call
-and its audio negotiation unchanged.
+match the configured registrar host exactly and fit in 512 bytes. The
+HTTP port may differ from the SIP port. The PBX chooses the path and
+optional query. For example, a phone registered with `pbx.example.org`
+can receive this header.
+
+```text
+Call-Info: <https://pbx.example.org/portraits/reception.png?size=small>;purpose=icon
+```
+
+Embedded credentials, fragments, parent directory segments, invalid escapes
+and control characters are rejected. Missing or invalid metadata leaves the
+call and its audio negotiation unchanged.
 
 With `USE_ESPHOME_VOIP_CALLER_IMAGES` defined, read
 `id(phone).get_incoming_photo_url()` and `id(phone).get_incoming_photo_host()`
@@ -420,7 +427,8 @@ The host excludes the port. Both become empty when the call ends or the
 connected identity changes. Stop pending image loads on `on_peer_changed`,
 `on_hangup` and `on_call_failed`, and check the current call again before
 displaying a result. The SIP component never downloads the image. The
-display must check the allowed HTTP origin and keep the private URL out of logs.
+display must check the allowed HTTP origin, path and image format for its
+server and keep the private URL out of logs.
 
 ## Optional entity platforms
 

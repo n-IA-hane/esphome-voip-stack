@@ -63,7 +63,7 @@ def image_binary(tmp_path_factory, request):
 @pytest.mark.parametrize("transport", ["udp", "tcp"])
 @pytest.mark.parametrize("scenario", [
     "automatic", "manual", "bad-url", "wrong-socket", "unbound", "alias", "expired",
-    "proxy", "cancel", "busy", "update", "transfer",
+    "proxy", "cancel", "busy", "update", "transfer", "pbx",
 ])
 def test_authenticated_icon_follows_only_its_incoming_dialog(image_binary, transport, scenario):
     result = subprocess.run([image_binary, transport, scenario], capture_output=True, text=True, timeout=10)
