@@ -48,13 +48,15 @@ def test_ldap_codegen_real_external_and_shared_account_without_runtime(tmp_path,
     assert next(tmp_path.rglob("worker.cpp")).is_file()
 
 
-@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("enabled", [None, False, True], ids=["default", "explicit-off", "on"])
 def test_contact_photos_option_adds_define_only_when_enabled(tmp_path, enabled):
-    result = configure(tmp_path, EXTERNAL + ("  contact_photos: true\n" if enabled else ""), generate=True)
+    option = "" if enabled is None else f"  contact_photos: {str(enabled).lower()}\n"
+    result = configure(tmp_path, EXTERNAL + option, generate=True)
     assert result.returncode == 0, result.stdout[-2000:] + result.stderr[-5000:]
     defines = next(tmp_path.rglob("defines.h")).read_text()
-    assert ("USE_ESPHOME_VOIP_CONTACT_PHOTO" in defines) is enabled
+    assert ("USE_ESPHOME_VOIP_CONTACT_PHOTO" in defines) is bool(enabled)
     assert "USE_ESPHOME_VOIP_CONTACT_METADATA" in defines
+    assert "USE_VOIP_HA_AUTO_REGISTER" not in defines and "USE_LDAP_DIRECTORY_API" not in defines
 
 
 @pytest.mark.parametrize("suffix,message", [

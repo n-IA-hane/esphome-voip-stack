@@ -184,8 +184,13 @@ int main(int argc, char **argv) {
   pictured.attributes[4].values.assign(5, std::string(64, 'c'));
   map_contact_media(pictured, nullptr, &categories);
   assert(categories.size() == 3 * 64 + 2 && categories.size() <= CONTACT_CATEGORIES_BYTES);
+  pictured.attributes.push_back({"TELEPHONENUMBER", {"101", "0042", "bad\nnumber",
+                                  std::string(CONTACT_OTHER_NUMBERS_BYTES + 1, '1'), "+3906123456"}});
+  std::string other_numbers;
+  map_contact_media(pictured, nullptr, nullptr, &other_numbers);
+  assert(other_numbers == "0042\n+3906123456");
   photo_url = categories = "stale";
-  map_contact_media(no_name, &photo_url, &categories);
-  assert(photo_url.empty() && categories.empty());
+  map_contact_media(no_name, &photo_url, &categories, &other_numbers);
+  assert(photo_url.empty() && categories.empty() && other_numbers.empty());
   std::cout << "PASS bounded BER/filter/framing/atomic failure/mapping" << '\n';
 }

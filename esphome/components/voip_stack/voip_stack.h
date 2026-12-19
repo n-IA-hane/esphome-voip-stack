@@ -505,6 +505,10 @@ class VoipStack : public Component {
   std::string get_caller() const { return this->current_caller_name_; }
   // Remote party of the owned dialog, independent of contact selection.
   std::string get_active_peer_name() const;
+#ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
+  // Main loop only. Like get_contact(), valid until the phonebook changes.
+  const ContactEntry *get_active_peer_contact() const;
+#endif
   size_t get_contact_count() const { return this->phonebook_.size(); }
   const ContactEntry *get_contact(size_t index) const { return this->phonebook_.at(index); }
   std::string_view get_contact_account_view(const ContactEntry &entry) const;

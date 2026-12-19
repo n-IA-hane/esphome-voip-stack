@@ -108,6 +108,22 @@ SipTransportSnapshot SipTransport::snapshot() const {
   return out;
 }
 
+#ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
+bool SipTransport::get_dialog_peer(const std::string &call_id, std::string &uri, std::string &account) const {
+  LockGuard lock(this->dialog_mutex_);
+  // A committed REFER keeps the application Call-ID across the new wire dialog.
+  const auto &active = !this->logical_call_id_.empty() && this->logical_wire_id_ == this->call_id_
+                           ? this->logical_call_id_ : this->call_id_;
+  if (call_id.empty() || this->call_id_.empty() || call_id != active) return false;
+  uri = strip_angle_uri(this->remote_uri_);
+  account = "direct";
+#ifdef USE_ESPHOME_VOIP_REGISTRATION
+  if (this->active_account_ >= 0) account = this->registration_.account(this->active_account_).config.id;
+#endif
+  return !uri.empty() && !account.empty();
+}
+#endif
+
 bool SipTransport::parse_remote_(const std::string &host) {
   if (host.empty()) {
     this->remote_ip_v4_.store(0, std::memory_order_release);

@@ -214,17 +214,17 @@ void LdapDirectory::worker_run_() {
       voip_stack::ContactEntry contact;
       contact.id = std::move(mapped.id); contact.name = std::move(mapped.name);
       contact.number = std::move(mapped.number);
-#ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
-      {
-        std::string photo_url, categories;
-        map_contact_media(entry, &photo_url, &categories);
-        contact.photo_url = std::move(photo_url); contact.categories = std::move(categories);
-      }
-#endif
       contact.route = mapped.uri.empty() ? std::move(mapped.user) : std::move(mapped.uri);
       // Do not spend a bounded stage slot on our own account. Commit also
       // verifies the current account identity when the main loop consumes it.
       if (voip_stack::sip_matches_aor(own, contact.route)) return true;
+#ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
+      std::string photo_url, categories, other_numbers;
+      map_contact_media(entry, &photo_url, &categories, &other_numbers);
+      contact.photo_url = std::move(photo_url);
+      contact.categories = std::move(categories);
+      contact.other_numbers = std::move(other_numbers);
+#endif
       contact.ip = std::move(mapped.host); contact.port = mapped.port; contact.sip_transport_tcp = mapped.tcp;
       contact.endpoint_type = voip_stack::ContactEndpointType::SIP;
       const std::string &kind = mapped.kind;

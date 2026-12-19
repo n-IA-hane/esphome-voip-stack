@@ -19,10 +19,12 @@ bool map_contact(const Entry &entry, const std::string &default_host, uint16_t d
 #ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
 inline constexpr size_t CONTACT_PHOTO_URL_BYTES = 512;
 inline constexpr size_t CONTACT_CATEGORIES_BYTES = 256;
+inline constexpr size_t CONTACT_OTHER_NUMBERS_BYTES = 256;
 // Optional display media: the first http(s) labeledURI value labelled exactly
 // "photo" (RFC 2079), and businessCategory values joined by '\n'. Invalid or
 // oversized values are skipped whole; they never invalidate the contact.
 // Each non-null output is always assigned, empty when absent.
-void map_contact_media(const Entry &entry, std::string *photo_url, std::string *categories);
+void map_contact_media(const Entry &entry, std::string *photo_url, std::string *categories,
+                       std::string *other_numbers = nullptr);
 #endif
 }

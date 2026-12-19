@@ -5,7 +5,7 @@
 
 #include "voip_stack.h"
 #include "sip_message.h"
-#ifdef USE_ESPHOME_VOIP_REGISTRATION
+#if defined(USE_ESPHOME_VOIP_REGISTRATION) || defined(USE_ESPHOME_VOIP_CONTACT_PHOTO)
 #include "sip_transport.h"
 #endif
 
@@ -91,6 +91,18 @@ std::string VoipStack::get_active_peer_name() const {
   if (this->current_call_id_.empty()) return {};
   return this->current_dialed_dest_name_.empty() ? this->current_caller_name_ : this->current_dest_name_;
 }
+
+#ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
+const ContactEntry *VoipStack::get_active_peer_contact() const {
+  const auto state = this->get_call_state();
+  if (state == CallState::IDLE || call_state_is_terminating(state) || this->transport_ == nullptr) return nullptr;
+  const auto *sip = static_cast<const SipTransport *>(this->transport_.get());
+  std::string uri, account;
+  if (!sip->get_dialog_peer(this->get_current_call_id_(), uri, account)) return nullptr;
+  return this->phonebook_.find_peer(uri, account,
+      [this](const ContactEntry &entry) { return this->get_contact_account_view(entry); });
+}
+#endif
 
 std::string VoipStack::get_current_call_id_() const {
   LockGuard l(this->call_state_mutex_);

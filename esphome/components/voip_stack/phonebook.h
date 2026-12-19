@@ -101,6 +101,7 @@ struct ContactEntry {
   // Directory display media: an http(s) photo link and '\n'-separated categories.
   ContactText photo_url;
   ContactText categories;
+  ContactText other_numbers;
 #endif
 #ifdef USE_ESPHOME_VOIP_CONTACT_METADATA
   std::string_view stable_id() const {
@@ -122,17 +123,20 @@ inline bool contact_can_auto_blf(const ContactEntry &entry) {
 #endif
 
 #ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
-/// Exact, case-sensitive match against one of the contact's categories.
-inline bool contact_has_category(const ContactEntry &entry, std::string_view category) {
-  if (category.empty() || category.find('\n') != std::string_view::npos) return false;
-  std::string_view rest(entry.categories.data(), entry.categories.size());
+inline bool contact_list_contains(std::string_view rest, std::string_view value) {
+  if (value.empty() || value.find('\n') != std::string_view::npos) return false;
   while (!rest.empty()) {
     const size_t end = rest.find('\n');
-    if (rest.substr(0, end) == category) return true;
+    if (rest.substr(0, end) == value) return true;
     if (end == std::string_view::npos) break;
     rest.remove_prefix(end + 1);
   }
   return false;
+}
+
+/// Exact, case-sensitive match against one of the contact's categories.
+inline bool contact_has_category(const ContactEntry &entry, std::string_view category) {
+  return contact_list_contains(entry.categories, category);
 }
 #endif
 
@@ -488,6 +492,33 @@ class Phonebook {
     return &this->entries_[this->index_ % this->entries_.size()];
   }
   const ContactEntry *at(size_t index) const { return index < this->entries_.size() ? &this->entries_[index] : nullptr; }
+#ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
+  /// Resolve the SIP dialog identity without moving the selected contact.
+  template<typename AccountFor>
+  const ContactEntry *find_peer(std::string_view uri, std::string_view account, AccountFor account_for) const {
+    SipTargetParts peer;
+    if (account.empty() || !sip_parse_target_uri(uri, peer)) return nullptr;
+    const size_t first = peer.user.front() == '+' ? 1 : 0;
+    const bool numeric = peer.user.size() > first && peer.user.find_first_not_of("0123456789*#", first) == peer.user.npos;
+    const ContactEntry *address = nullptr, *number = nullptr;
+    bool ambiguous_number = false;
+    for (const auto &entry : this->entries_) {
+      if (account_for(entry) != account) continue;
+      if (sip_matches_aor(peer, entry.route)) {
+        if (address != nullptr) return nullptr;
+        address = &entry;
+      } else if (numeric && (entry.kind == ContactKind::CONTACT || entry.kind == ContactKind::UNKNOWN) &&
+                 (entry.number == peer.user || contact_list_contains(entry.other_numbers, peer.user))) {
+        // A trunk can preserve the original From domain. A telephone number
+        // matches only when unique, including contacts with no photo.
+        if (number != nullptr) ambiguous_number = true;
+        number = &entry;
+      }
+    }
+    if (address != nullptr) return address;
+    return ambiguous_number ? nullptr : number;
+  }
+#endif
   template<typename AccountFor>
   const ContactEntry *find_id(std::string_view id, std::string_view account, AccountFor account_for) const {
     const ContactEntry *found = nullptr;
@@ -650,6 +681,7 @@ class Phonebook {
 #ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
       existing.photo_url = incoming.photo_url;
       existing.categories = incoming.categories;
+      existing.other_numbers = incoming.other_numbers;
 #endif
 #ifdef USE_ESPHOME_VOIP_DIRECTORY
       existing.provider = incoming.provider;
@@ -673,7 +705,7 @@ class Phonebook {
            a.id == b.id && a.account_id == b.account_id &&
 #endif
 #ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
-           a.photo_url == b.photo_url && a.categories == b.categories &&
+           a.photo_url == b.photo_url && a.categories == b.categories && a.other_numbers == b.other_numbers &&
 #endif
            a.origin == b.origin &&
 #ifdef USE_ESPHOME_VOIP_DIRECTORY

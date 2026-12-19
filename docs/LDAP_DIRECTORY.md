@@ -114,10 +114,27 @@ A new photo link or category counts as a phonebook change. Firmware reads
 including case. VoIP Stack stores the link. The display application handles
 any image requests and decoding. The option defaults to off, which excludes
 the media fields, parser and additional attribute request from the build.
+Enabling it adds three text fields per slot, even for contacts without a photo.
+On the 64-bit host test with ordinary strings, a slot grows from 216 to 312
+bytes before any additional text allocations. ESP memory use depends on the
+target ABI and signaling storage settings.
+
+With the same option, call `get_active_peer_contact()` from the main loop in
+`on_ringing`, `on_in_call`, `on_peer_changed` or `on_phonebook_update`.
+The result follows the current SIP dialog, including a transfer. The lookup
+checks the account and SIP address first. For external callers, the original
+domain may differ from the directory server's domain. A unique, exact
+`telephoneNumber` match on a contact can identify that caller. Leading zeros
+and a leading plus sign matter. Up to 256 bytes of additional numbers are
+retained for matching, including newline separators. The first number stays
+in `number` and dialing still uses the original route.
+
+The lookup ignores display names and leaves the selected destination alone.
+An idle phone, an unknown caller or an ambiguous match returns `nullptr`.
+Copy any needed values before the phonebook can change. A matched contact
+can have an empty `photo_url`.
 
 ### Resource limits
-
-Resource limits are explicit:
 
 - One permanent notification-driven worker, one connection and one mutex for
   configuration/results. Descriptor cancellation adds one short descriptor

@@ -99,6 +99,24 @@ int main(){
  auto photographed=manual;photographed.endpoint_type=ContactEndpointType::SIP;photographed.ip="192.0.2.5";photographed.port=5060;photographed.photo_url="https://example.test/b.jpg";
  assert(book.add_entry(photographed)==AddResult::Upgraded);
  assert(book.find_id("bob")->photo_url=="https://example.test/b.jpg");
+ // Direct calls and standalone LDAP use the same lookup without a registrar.
+ auto direct=[](const ContactEntry&){return std::string_view("direct");};
+ auto peer=[&](std::string_view uri){return book.find_peer(uri,"direct",direct);};
+ assert(peer("sip:%61lice@192.0.2.4:5060;transport=tcp")==book.find_id("alice"));
+ assert(!peer("sip:alice@other.example")&&!peer("sip:alice@192.0.2.4:5070"));
+ assert(!peer("sip:Alice%20Example@192.0.2.4")&&!peer("sip:bad%00user@192.0.2.4"));
+ assert(!book.find_peer(alice.route,"office",direct));
+ moved.number="0042";moved.other_numbers="+3906123456\n000123";
+ assert(book.replace_directory(&ldap,{moved})==DirectoryCommitResult::APPLIED);
+ assert(peer("sip:0042@pbx.example")==book.find_id("alice")&&!peer("sip:42@pbx.example"));
+ assert(peer("sip:%2B3906123456@provider.example")==book.find_id("alice"));
+ assert(!peer("sip:3906123456@provider.example")&&!peer("sip:0123@provider.example"));
+ moved.other_numbers.clear();
+ assert(book.replace_directory(&ldap,{moved})==DirectoryCommitResult::APPLIED);
+ assert(!peer("sip:%2B3906123456@provider.example"));
+ auto duplicate=moved;duplicate.id="duplicate";duplicate.route="sip:%61lice@192.0.2.4:5060";
+ assert(book.replace_directory(&ldap,{moved,duplicate})==DirectoryCommitResult::APPLIED);
+ assert(!peer(alice.route)&&!peer("sip:0042@pbx.example"));
 }
 ''')
     helper = tmp_path / "esphome/core/helpers.h"

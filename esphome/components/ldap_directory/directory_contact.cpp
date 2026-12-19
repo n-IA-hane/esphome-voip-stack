@@ -114,22 +114,30 @@ bool photo_link(const std::string &value, std::string *url) {
 }
 }  // namespace
 
-void map_contact_media(const Entry &entry, std::string *photo_url, std::string *categories) {
+void map_contact_media(const Entry &entry, std::string *photo_url, std::string *categories, std::string *other_numbers) {
   if (photo_url != nullptr) photo_url->clear();
   if (categories != nullptr) categories->clear();
+  if (other_numbers != nullptr) other_numbers->clear();
   bool found = false;
   for (const auto &attribute : entry.attributes) {
     if (photo_url != nullptr && !found && same_name(attribute.name, "labeleduri")) {
       for (const auto &value : attribute.values)
         if ((found = photo_link(value, photo_url))) break;
-    } else if (categories != nullptr && same_name(attribute.name, "businesscategory")) {
-      for (const auto &value : attribute.values) {
-        if (value.empty() || !voip_stack::sip_valid_text(value, CONTACT_CATEGORY_BYTES)) continue;
-        const size_t needed = value.size() + (categories->empty() ? 0 : 1);
-        if (categories->size() + needed > CONTACT_CATEGORIES_BYTES) continue;
-        if (!categories->empty()) categories->push_back('\n');
-        categories->append(value);
-      }
+      continue;
+    }
+    // The first telephoneNumber already belongs to the normal display field.
+    // Keep additional caller IDs separate from the contact's dial target.
+    const bool numbers = other_numbers != nullptr && same_name(attribute.name, "telephonenumber");
+    if (!numbers && (categories == nullptr || !same_name(attribute.name, "businesscategory"))) continue;
+    auto &list = numbers ? *other_numbers : *categories;
+    const size_t limit = numbers ? CONTACT_OTHER_NUMBERS_BYTES : CONTACT_CATEGORIES_BYTES;
+    for (size_t i = numbers ? 1 : 0; i < attribute.values.size(); ++i) {
+      const auto &value = attribute.values[i];
+      if (value.empty() || !voip_stack::sip_valid_text(value, numbers ? limit : CONTACT_CATEGORY_BYTES)) continue;
+      const size_t needed = value.size() + (list.empty() ? 0 : 1);
+      if (list.size() + needed > limit) continue;
+      if (!list.empty()) list.push_back('\n');
+      list.append(value);
     }
   }
 }

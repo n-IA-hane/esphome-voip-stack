@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-- Show contact photos and filter contacts by category on a display. With
-  `contact_photos: true`, LDAP Directory keeps each contact's photo link and
-  categories; `contact_has_category(*contact, "Kids")` picks one category.
+- With `contact_photos: true`, LDAP Directory keeps photo links and
+  categories for display applications. Use `get_active_peer_contact()`
+  to look up the caller and `contact_has_category(*contact, "Kids")`
+  to filter contacts.
   See [LDAP directory](docs/LDAP_DIRECTORY.md).
 
 ## 2026.12.1

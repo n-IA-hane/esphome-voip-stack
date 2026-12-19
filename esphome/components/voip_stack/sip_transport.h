@@ -218,6 +218,9 @@ class SipTransport : public SipPhoneTransport {
   bool request_video_send(bool enabled) override;
 #endif
   SipTransportSnapshot snapshot() const override;
+#ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
+  bool get_dialog_peer(const std::string &call_id, std::string &uri, std::string &account) const;
+#endif
   uint32_t received_audio_packets() const override {
     return this->rtp_rx_packets_.load(std::memory_order_acquire);
   }

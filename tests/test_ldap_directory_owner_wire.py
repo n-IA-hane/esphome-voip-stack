@@ -146,6 +146,9 @@ int main(int argc,char**argv){
 #ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
   assert(contact->photo_url=="http://192.0.2.10:8123/api/voip_stack/contact_photo/tok/a.jpg");
   assert(contact->categories=="Family\nKids"&&voip_stack::contact_has_category(*contact,"Kids"));
+  assert(contact->number=="102"&&contact->other_numbers=="+3906123456\n000123");
+  assert(phone.phonebook_.find_peer("sip:%2B3906123456@provider.example","ha",
+      [](const voip_stack::ContactEntry &row){return std::string_view(row.account_id);})==contact);
 #endif
  }else if(mode=="empty"){
   assert(directory.updated_.calls==1&&phone.phonebook_.size()==1&&phone.phonebook_.find("Manual"));
@@ -249,6 +252,7 @@ def response(mid, operation, code=0, *, bad=False, row=None, media=False, extra_
             # HA's managed directory: the photo link may precede the SIP route.
             attributes["labeledURI"] = [PHOTO + " photo", attributes["labeledURI"]]
             attributes["businessCategory"] = ["Family", "Kids"]
+            attributes["telephoneNumber"] = ["102", "+3906123456", "000123"]
             if extra_categories:
                 # Optional values must not break the rest of a valid directory.
                 attributes["businessCategory"] += ["z" * 2049] + [f"{i}\ninvalid" for i in range(17)]
