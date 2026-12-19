@@ -234,7 +234,7 @@ def message(stream):
 PHOTO = "http://192.0.2.10:8123/api/voip_stack/contact_photo/tok/a.jpg"
 
 
-def response(mid, operation, code=0, *, bad=False, row=None, media=False):
+def response(mid, operation, code=0, *, bad=False, row=None, media=False, extra_categories=False):
     from ldap3.protocol.rfc4511 import LDAPMessage
     from pyasn1.codec.ber.encoder import encode
     packet = LDAPMessage()
@@ -249,6 +249,9 @@ def response(mid, operation, code=0, *, bad=False, row=None, media=False):
             # HA's managed directory: the photo link may precede the SIP route.
             attributes["labeledURI"] = [PHOTO + " photo", attributes["labeledURI"]]
             attributes["businessCategory"] = ["Family", "Kids"]
+            if extra_categories:
+                # Optional values must not break the rest of a valid directory.
+                attributes["businessCategory"] += ["z" * 2049] + [f"{i}\ninvalid" for i in range(17)]
         for index, (name, value) in enumerate(attributes.items()):
             entry["attributes"][index]["type"] = name
             for position, item in enumerate(value if isinstance(value, list) else [value]):
@@ -346,7 +349,7 @@ def test_contact_photos_request_categories_and_keep_media_only_when_enabled(owne
                 search = message(stream)
                 requested = [str(name) for name in search["protocolOp"]["searchRequest"]["attributes"]]
                 mid = int(search["messageID"])
-                stream.sendall(response(mid, "searchResEntry", media=True))
+                stream.sendall(response(mid, "searchResEntry", media=True, extra_categories=enabled))
                 stream.sendall(response(mid, "searchResDone"))
                 assert message(stream)["protocolOp"].getName() == "unbindRequest"
                 return requested
@@ -359,3 +362,5 @@ def test_contact_photos_request_categories_and_keep_media_only_when_enabled(owne
     assert result.returncode == 0, result.stdout + result.stderr
     assert requested[:6] == ["uid", "cn", "displayName", "telephoneNumber", "labeledURI", "ou"]
     assert requested[6:] == (["businessCategory"] if enabled else [])
+    symbols = subprocess.check_output(["nm", "-C", binary], text=True)
+    assert ("esphome::ldap_directory::map_contact_media(" in symbols) is enabled

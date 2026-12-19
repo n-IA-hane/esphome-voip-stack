@@ -93,30 +93,29 @@ use their declared kind; ordinary external LDAP contacts may opt into automatic
 watching as `CONTACT`. Groups, services and automations are excluded by BLF's
 existing policy. LDAP itself starts no subscription lifecycle.
 
-Contact photos and categories are optional display data. Enable them with
-`contact_photos: true`:
+### Optional contact photos and categories
 
-```yaml
-ldap_directory:
-  id: directory
-  voip_stack_id: phone
-  managed_by_ha: true
-  contact_photos: true
-```
+Add `contact_photos: true` to your existing `ldap_directory` configuration
+to let a display use contact photos and filter the phonebook by category.
+The option works with an external LDAP server or a managed directory.
 
 Each directory contact then keeps a photo link and its categories. The photo
 link is the first `http://` or `https://` value of `labeledURI` whose label is
 exactly `photo` ([RFC 2079](https://www.rfc-editor.org/rfc/rfc2079)), at most
-512 bytes of visible ASCII. Categories are the `businessCategory` values in
-arrival order, each at most 64 UTF-8 bytes and together at most 256 bytes,
-separated by a newline. A value that does not fit is left out whole, and
-neither ever invalidates a contact. The option adds `businessCategory` to the
-requested attributes. A new photo link or category counts as a phonebook
-change. Firmware reads `photo_url` and `categories` from `get_contact(index)`;
-`contact_has_category(*contact, "Kids")` matches one category exactly, case
-included. Only the link is stored: firmware fetches and decodes the image
-itself. Without the option, the fields, the extra attribute and their memory
-are absent.
+512 bytes of visible ASCII. The `photo` label is a directory convention.
+The client also requests `businessCategory` and reads up to 16 values,
+each at most 64 UTF-8 bytes and together at most 256 bytes including newline
+separators. Excess categories are skipped whole. The normal LDAP frame
+and attribute limits still apply.
+
+A new photo link or category counts as a phonebook change. Firmware reads
+`photo_url` and `categories` from `get_contact(index)`.
+`contact_has_category(*contact, "Kids")` matches one category exactly,
+including case. VoIP Stack stores the link. The display application handles
+any image requests and decoding. The option defaults to off, which excludes
+the media fields, parser and additional attribute request from the build.
+
+### Resource limits
 
 Resource limits are explicit:
 

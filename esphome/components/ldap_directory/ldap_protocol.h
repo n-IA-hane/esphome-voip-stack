@@ -15,6 +15,9 @@
 namespace esphome::ldap_directory {
 
 inline constexpr uint32_t MAX_SEARCH_RESULTS = 256;
+#ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
+inline constexpr size_t CONTACT_CATEGORY_BYTES = 64;
+#endif
 
 struct Attribute {
   std::string name;

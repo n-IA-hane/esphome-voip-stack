@@ -15,7 +15,8 @@ def ldap_binary(tmp_path_factory):
     folder = tmp_path_factory.mktemp("ldap-native")
     binary = folder / "client"
     command = ["g++", "-std=c++17", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
-               "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-no-pie", "-I", str(ROOT),
+               "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-no-pie", "-DUSE_ESPHOME_VOIP_CONTACT_PHOTO",
+               "-I", str(ROOT),
                str(ROOT / "tests/test_ldap_directory_protocol.cpp"),
                str(ROOT / "esphome/components/ldap_directory/ldap_protocol.cpp"),
                str(ROOT / "esphome/components/ldap_directory/directory_contact.cpp"),

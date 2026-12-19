@@ -245,6 +245,17 @@ bool decode_message(std::string_view packet, Result *result, size_t max_attribut
       Attribute value;
       if (!bounded_text(attribute, 0x04, &value.name, 64) || !attribute.field(0x31, &values) || !attribute.empty()) return false;
       Reader set(values);
+#ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
+      // Ignore excess optional labels while still validating every BER field.
+      // A server can advertise more categories than this client can retain.
+      if (equal_fold(value.name, "businessCategory")) {
+        while (!set.empty()) {
+          std::string_view text;
+          if (!set.field(0x04, &text)) return false;
+          if (value.values.size() < max_values && text.size() <= CONTACT_CATEGORY_BYTES) value.values.emplace_back(text);
+        }
+      }
+#endif
       while (!set.empty()) {
         std::string text;
         if (value.values.size() >= max_values || !bounded_text(set, 0x04, &text, 2048)) return false;

@@ -160,11 +160,15 @@ int main(int argc, char **argv) {
   std::string photo_url = "stale", categories = "stale";
   map_contact_media(pictured, &photo_url, &categories);
   assert(photo_url == photo && categories == "Family\nKids");
+  pictured.attributes[3].values[0] = photo + "   photo";
+  map_contact_media(pictured, &photo_url, nullptr);
+  assert(photo_url == photo);
   pictured.attributes[3].values[0] = "HTTPS://192.0.2.10/x.jpg photo";
   map_contact_media(pictured, &photo_url, nullptr);
   assert(photo_url == "HTTPS://192.0.2.10/x.jpg");
   for (const std::string &rejected : std::vector<std::string>{photo + " Photo", photo + " photo extra", photo, "ftp://192.0.2.10/x.jpg photo",
-                                     "http://192.0.2.10/\x01.jpg photo", "http://" + std::string(506, 'a') + " photo"}) {
+                                     "http:// photo", "https:///bad photo", "http://192.0.2.10/\x01.jpg photo",
+                                     "http://" + std::string(506, 'a') + " photo"}) {
     pictured.attributes[3].values[0] = rejected;
     map_contact_media(pictured, &photo_url, &categories);
     assert(photo_url.empty() && categories == "Family\nKids");

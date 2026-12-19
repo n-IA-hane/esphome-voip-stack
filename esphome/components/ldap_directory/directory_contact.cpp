@@ -88,6 +88,7 @@ bool map_contact(const Entry &entry, const std::string &default_host, uint16_t d
   return true;
 }
 
+#ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
 namespace {
 bool same_name(const std::string &name, const char *expected) {
   size_t i = 0;
@@ -97,15 +98,18 @@ bool same_name(const std::string &name, const char *expected) {
 }
 
 bool photo_link(const std::string &value, std::string *url) {
-  const size_t label = value.find(' ');
-  if (label == std::string::npos || value.compare(label + 1, std::string::npos, "photo") != 0) return false;
-  if (label > CONTACT_PHOTO_URL_BYTES) return false;
-  std::string scheme = value.substr(0, std::min<size_t>(label, 8));
+  const size_t end = value.find(' ');
+  if (end > CONTACT_PHOTO_URL_BYTES) return false;
+  // RFC 2079 allows one or more spaces before the label.
+  const size_t label = value.find_first_not_of(' ', end);
+  if (label == std::string::npos || value.compare(label, std::string::npos, "photo") != 0) return false;
+  std::string scheme = value.substr(0, std::min<size_t>(end, 8));
   std::transform(scheme.begin(), scheme.end(), scheme.begin(), [](unsigned char c) { return std::tolower(c); });
-  if (scheme.rfind("http://", 0) != 0 && scheme.rfind("https://", 0) != 0) return false;
-  for (size_t i = 0; i < label; ++i)
+  const size_t host = scheme.rfind("http://", 0) == 0 ? 7 : scheme == "https://" ? 8 : 0;
+  if (host == 0 || end <= host || value.find_first_of("/?#", host) == host) return false;
+  for (size_t i = 0; i < end; ++i)
     if (value[i] < 0x21 || value[i] > 0x7e) return false;
-  url->assign(value, 0, label);
+  url->assign(value, 0, end);
   return true;
 }
 }  // namespace
@@ -120,7 +124,7 @@ void map_contact_media(const Entry &entry, std::string *photo_url, std::string *
         if ((found = photo_link(value, photo_url))) break;
     } else if (categories != nullptr && same_name(attribute.name, "businesscategory")) {
       for (const auto &value : attribute.values) {
-        if (value.empty() || !voip_stack::sip_valid_text(value, voip_stack::SIP_NAME_BYTES)) continue;
+        if (value.empty() || !voip_stack::sip_valid_text(value, CONTACT_CATEGORY_BYTES)) continue;
         const size_t needed = value.size() + (categories->empty() ? 0 : 1);
         if (categories->size() + needed > CONTACT_CATEGORIES_BYTES) continue;
         if (!categories->empty()) categories->push_back('\n');
@@ -129,5 +133,6 @@ void map_contact_media(const Entry &entry, std::string *photo_url, std::string *
     }
   }
 }
+#endif
 
 }  // namespace esphome::ldap_directory
