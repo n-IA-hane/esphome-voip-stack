@@ -58,6 +58,7 @@ and the structured `add_contact` action remain available for local dial plans.
 - `USE_ESPHOME_VOIP_STACK_MIC` is emitted only when the component has
   `microphone:` or `microphone_source:`.
 - `USE_ESPHOME_VOIP_STACK_SPEAKER` is emitted only when the component has `speaker:`.
+- `USE_ESPHOME_VOIP_CALLER_IMAGES` is emitted only with `caller_images: true`.
 
 This keeps the VoIP TX path out of speaker-only builds and keeps the
 VoIP RX-to-speaker code out of mic-only builds, even if some other ESPHome
@@ -380,6 +381,46 @@ voip_stack:
 `on_bridge_request` fires for ESP-originated routes that explicitly target the
 HA peer. HA-side dial-plan decisions are exposed as Home Assistant bus events
 and services by `voip_stack`.
+
+## Caller image delivery
+
+An incoming caller's picture can accompany the SIP INVITE. Merge this
+fragment into an existing phone configuration with a display and a registered
+line. It works independently of [LDAP contact photos](../../../docs/LDAP_DIRECTORY.md#optional-contact-photos-and-categories).
+
+```yaml
+voip_stack:
+  caller_images: true
+```
+
+By default the option is off. When enabled the phone appends the product
+`Call-Info-Icon/1` to `ESPHome-VoIP-Stack` in the REGISTER User-Agent. A
+compatible Home Assistant PBX can then send a photo to that registration
+when a picture is available.
+
+The phone accepts an icon only on an admitted initial INVITE addressed to
+that line's registered Contact user or account username. It checks the
+active registration and the registrar's source IP, plus the registered UDP
+port or the original TCP connection. Direct calls, outbound proxy routes
+and a different connection from the same IP cannot provide an icon. The
+caller name and From address never authorize a photo.
+
+The [Call-Info field](https://www.rfc-editor.org/rfc/rfc3261.html#section-20.9)
+must carry a single unambiguous `<URL>;purpose=icon` entry. The separate
+auto-answer header can coexist with it. The URL must use HTTP or HTTPS,
+match the configured registrar host exactly and point to
+`/api/voip_stack/contact_photo/{token}/{photo_id}.jpg`. The HTTP port
+may differ from the SIP port. Missing or invalid metadata leaves the call
+and its audio negotiation unchanged.
+
+With `USE_ESPHOME_VOIP_CALLER_IMAGES` defined, read
+`id(phone).get_incoming_photo_url()` and `id(phone).get_incoming_photo_host()`
+on the main loop in `on_ringing` or `on_in_call`. Both return borrowed strings.
+The host excludes the port. Both become empty when the call ends or the
+connected identity changes. Stop pending image loads on `on_peer_changed`,
+`on_hangup` and `on_call_failed`, and check the current call again before
+displaying a result. The SIP component never downloads the image. The
+display must check the allowed HTTP origin and keep the private URL out of logs.
 
 ## Optional entity platforms
 

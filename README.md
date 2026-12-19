@@ -393,6 +393,14 @@ the registration engine and its saved-account pool are compiled out. Managed
 registration adds no audio worker, media buffer or dependency on LDAP, BLF or an
 ESP mailbox client.
 
+### Incoming caller pictures
+
+On a phone with a display, add `caller_images: true` to the existing
+`voip_stack` block to let the display use a picture supplied by Home Assistant
+with the incoming call. This works without LDAP. The screen application
+fetches and draws the JPEG. See [caller image delivery](esphome/components/voip_stack/README.md#caller-image-delivery)
+for the registration requirements, display hooks and URL checks.
+
 ### Per-call paging answer mode
 
 Paging uses the standard SIP `Answer-Mode` header from
@@ -1227,6 +1235,7 @@ central JSON `set_contacts` service is a separate supported interface.
 | `audio.codecs` | required | Ordered declared codecs with separate ordered TX/RX format lists. |
 | `static_contacts` | `[]` | YAML dial plan. |
 | `extension` | `""` | Local SIP extension/user part. |
+| `caller_images` | `false` | Advertise caller image support on REGISTER and expose a validated SIP Call-Info photo link to the display. |
 | `paging_auto_answer_peers` | `[]` | Trusted source IPv4 addresses for per-call direct paging; at most 16 retained. |
 | `registration.accounts[].allow_paging_auto_answer` | `false` | Allow per-call paging from that matched manual PBX account. |
 | `initial_contact` | `""` | Initial SIP username, number or URI. Empty selects the first alphabetical contact. Explicit targets remain usable without LDAP on the selected SIP line. |

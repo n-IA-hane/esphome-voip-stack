@@ -15,12 +15,7 @@ from test_delayed_offer_runtime import delayed_source
 from test_refer_dialog_runtime import ROOT, SOURCE, block
 
 
-@pytest.fixture(scope="module")
-def autoanswer_busy_binary(tmp_path_factory):
-    folder = tmp_path_factory.mktemp("multiaccount-autoanswer")
-    defines = folder / "esphome/core/defines.h"
-    defines.parent.mkdir(parents=True)
-    defines.write_text("")
+def registered_application_source():
     code = "#include <functional>\n" + delayed_source(registered=True)
     code = code.replace("uint32_t esp_random(){return 42;}",
                         "uint32_t esp_random(){static uint32_t next=42;return ++next;}")
@@ -67,6 +62,14 @@ void finish_owned(SipTransport&s,VoipStack&phone,Peer&peer,size_t&handled){
  assert(s.call_id_.empty()&&!s.media_active_&&!s.terminal_transaction_pending_locked_());
  assert(phone.can_accept_session_());
 }
+'''
+    return code
+
+
+@pytest.fixture(scope="module")
+def autoanswer_busy_binary(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("multiaccount-autoanswer")
+    code = registered_application_source() + r'''
 int main(int argc,char**argv){
  assert(argc==6);
  Peer office(std::string(argv[1])=="tcp"),home(std::string(argv[2])=="tcp");
@@ -164,6 +167,13 @@ int main(int argc,char**argv){
  s.close_tcp_flow_(s.tcp_flow_);s.close_tcp_flow_(s.inbound_tcp_flow_);close(s.sip_socket_);
 }
 '''
+    return compile_registered_application(folder, code)
+
+
+def compile_registered_application(folder, code, *flags):
+    defines = folder / "esphome/core/defines.h"
+    defines.parent.mkdir(parents=True)
+    defines.write_text("")
     cpp = folder / "autoanswer_busy.cpp"
     cpp.write_text(code)
     library = Path(os.environ["ESP_AUDIO_LIBS_SOURCE"])
@@ -172,7 +182,7 @@ int main(int argc,char**argv){
     binary = folder / "autoanswer_busy"
     built = subprocess.run([
         "g++", "-std=c++17", "-g", "-fsanitize=address,undefined", "-fno-pie", "-no-pie",
-        "-DUSE_ESPHOME_VOIP_REGISTRATION", "-I", str(folder), "-I", str(ROOT), "-I", str(SOURCE),
+        "-DUSE_ESPHOME_VOIP_REGISTRATION", *flags, "-I", str(folder), "-I", str(ROOT), "-I", str(SOURCE),
         "-I", str(library / "include"), str(cpp), str(SOURCE / "sip_registration.cpp"),
         *(str(library / source) for source in sources), "-lcrypto", "-o", str(binary),
     ], capture_output=True, text=True)

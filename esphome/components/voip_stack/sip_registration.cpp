@@ -546,7 +546,11 @@ bool SipRegistration::begin_(size_t i, uint32_t now) {
       "Max-Forwards: 70\r\nFrom: <" + aor + ">;tag=" + a.tag + "\r\nTo: <" + aor + ">\r\n" +
       "Call-ID: " + a.call_id + "\r\nCSeq: " + std::to_string(a.cseq) + " REGISTER\r\n" + "Contact: <" +
       request_contact + ">;expires=" + std::to_string(a.requested_expires) + "\r\n" +
-      "Expires: " + std::to_string(a.requested_expires) + "\r\nUser-Agent: ESPHome-VoIP-Stack\r\n";
+      "Expires: " + std::to_string(a.requested_expires) + "\r\nUser-Agent: ESPHome-VoIP-Stack"
+#ifdef USE_ESPHOME_VOIP_CALLER_IMAGES
+      " Call-Info-Icon/1"
+#endif
+      "\r\n";
   for (auto* digest : {&a.digest, &a.proxy_digest}) {
     if (digest->empty()) continue;
     const std::string authorization =

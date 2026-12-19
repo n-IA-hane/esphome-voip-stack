@@ -75,6 +75,7 @@ def _validate_calling_timeout(value):
 
 CONF_ON_DESTINATION_CHANGED = "on_destination_changed"
 CONF_ON_PEER_CHANGED = "on_peer_changed"
+CONF_CALLER_IMAGES = "caller_images"
 CONF_ON_PHONEBOOK_UPDATE = "on_phonebook_update"
 
 CONF_ON_RINGING = "on_ringing"
@@ -605,6 +606,7 @@ CONFIG_SCHEMA = cv.All(cv.require_esphome_version(2026, 12, 0), ha_integration.p
     {
         cv.Optional("ha_integration"): ha_integration.schema,
         cv.Optional("registration"): registration.SCHEMA,
+        cv.Optional(CONF_CALLER_IMAGES, default=False): cv.boolean,
         cv.Optional("blf"): blf.SCHEMA,
         cv.Optional("on_blf_state"): automation.validate_automation(),
         cv.Optional("on_registration_state"): automation.validate_automation(),
@@ -1032,6 +1034,9 @@ FINAL_VALIDATE_SCHEMA = _final_validate
 
 
 async def _add_core_settings(var, config):
+    if config[CONF_CALLER_IMAGES]:
+        cg.add_define("USE_ESPHOME_VOIP_CALLER_IMAGES")
+
     if CONF_MICROPHONE in config and config[CONF_AUDIO][CONF_TX] is not None:
         cg.add_define("USE_ESPHOME_VOIP_STACK_MIC")
         mic = await cg.get_variable(config[CONF_MICROPHONE])

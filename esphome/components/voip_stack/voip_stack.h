@@ -505,6 +505,11 @@ class VoipStack : public Component {
   std::string get_caller() const { return this->current_caller_name_; }
   // Remote party of the owned dialog, independent of contact selection.
   std::string get_active_peer_name() const;
+#ifdef USE_ESPHOME_VOIP_CALLER_IMAGES
+  // Main-loop views, valid until the incoming call ends or its peer changes.
+  const std::string &get_incoming_photo_url() const { return this->incoming_photo_.url; }
+  const std::string &get_incoming_photo_host() const { return this->incoming_photo_.host; }
+#endif
 #ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
   // Main loop only. Like get_contact(), valid until the phonebook changes.
   const ContactEntry *get_active_peer_contact() const;
@@ -1134,6 +1139,9 @@ class VoipStack : public Component {
   // active peer name, but must not rewrite the dialed destination reported by
   // the terminal snapshot.
   std::string current_dialed_dest_name_;
+#ifdef USE_ESPHOME_VOIP_CALLER_IMAGES
+  SipCallerImage incoming_photo_;
+#endif
   // Last terminal SIP final response: replayed briefly when an INVITE with
   // the same Call-ID arrives again. The cache is time-limited so a later real
   // call between the same two devices cannot inherit the previous reason.

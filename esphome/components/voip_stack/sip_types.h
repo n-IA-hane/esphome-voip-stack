@@ -209,6 +209,13 @@ inline const char *sip_signal_type_name(SipSignalType type) {
   }
 }
 
+#ifdef USE_ESPHOME_VOIP_CALLER_IMAGES
+struct SipCallerImage {
+  std::string url;
+  std::string host;
+};
+#endif
+
 struct SipSignal {
   SipSignalType type{SipSignalType::PROTOCOL_ERROR};
   uint16_t status_code{0};
@@ -219,6 +226,9 @@ struct SipSignal {
   // An offer in our UAS 200 is provisional until its matching ACK answers it.
   bool media_answer_pending{false};
   bool from_registered_account{false};
+#ifdef USE_ESPHOME_VOIP_CALLER_IMAGES
+  SipCallerImage incoming_photo;
+#endif
 #ifdef USE_ESPHOME_VOIP_PAGING
   bool paging_auto_answer{false};
   bool paging_manual_answer{false};

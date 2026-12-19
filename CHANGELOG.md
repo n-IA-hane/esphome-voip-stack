@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Set `caller_images: true` on a display phone to receive a caller's
+  picture link with the incoming SIP call, even without LDAP. The display
+  can use it while the same peer is on the line. See
+  [caller image delivery](esphome/components/voip_stack/README.md#caller-image-delivery).
+
 - Thanks to [@carlmegens](https://github.com/carlmegens) for [adding caller
   photos and categories to the ESPHome LDAP directory](https://github.com/n-IA-hane/esphome-voip-stack/pull/7).
 

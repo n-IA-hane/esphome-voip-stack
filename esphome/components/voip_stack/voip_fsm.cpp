@@ -76,6 +76,9 @@ void VoipStack::clear_call_identity_() {
   this->current_dest_route_id_.clear();
   this->current_dest_name_.clear();
   this->current_dialed_dest_name_.clear();
+#ifdef USE_ESPHOME_VOIP_CALLER_IMAGES
+  this->incoming_photo_ = {};
+#endif
 }
 
 VoipStack::CallSnapshot VoipStack::snapshot_call_identity_() const {
@@ -1207,6 +1210,10 @@ void VoipStack::on_sip_signal_received_(const SipSignal &msg) {
       const std::string dest_name = in_dest_name.empty() ? this->device_name_ : in_dest_name;
       this->set_call_identity_(incoming_cid, in_caller_route, in_caller_name,
                                 dest_route, dest_name);
+#ifdef USE_ESPHOME_VOIP_CALLER_IMAGES
+      // Only after INVITE admission. A busy or replayed request cannot replace this peer.
+      this->incoming_photo_ = msg.incoming_photo;
+#endif
 #ifdef USE_ESPHOME_VOIP_STACK_SPEAKER
       this->reset_rx_audio_();
 #endif
@@ -1296,6 +1303,10 @@ void VoipStack::on_sip_signal_received_(const SipSignal &msg) {
       if (this->ignore_if_idle_or_stale_("CONNECTED_IDENTITY", in_call_id)) {
         break;
       }
+#ifdef USE_ESPHOME_VOIP_CALLER_IMAGES
+      // UPDATE and committed REFER can replace a peer without replacing the application Call-ID.
+      this->incoming_photo_ = {};
+#endif
       if (msg.media_source_changed) {
 #ifdef USE_ESPHOME_VOIP_STACK_SPEAKER
         this->reset_rx_audio_(true);
