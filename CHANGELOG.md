@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Thanks to [@carlmegens](https://github.com/carlmegens) for [adding caller
+  photos and categories to the ESPHome LDAP directory](https://github.com/n-IA-hane/esphome-voip-stack/pull/7).
+
 - With `contact_photos: true`, LDAP Directory keeps photo links and
   categories for display applications. Use `get_active_peer_contact()`
   to look up the caller and `contact_has_category(*contact, "Kids")`
