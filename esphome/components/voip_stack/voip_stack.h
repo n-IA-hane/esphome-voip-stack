@@ -156,12 +156,12 @@ class VoipStack : public Component {
   bool register_account(const std::string &id);
   bool unregister_account(const std::string &id);
   bool is_registered(const std::string &id);
+  // Copy configured lines into the first N entries and return N.
+  size_t get_account_summaries(SipAccountSummaries &out) const;
   bool get_account_snapshot(const std::string &id, SipAccountSnapshot *out);
-#ifdef USE_ESPHOME_VOIP_DIRECTORY
   template<typename F> void add_on_account_changed_callback(F &&callback) {
     this->account_changed_callbacks_.add(std::forward<F>(callback));
   }
-#endif
 #ifdef USE_ESPHOME_VOIP_MWI
   MessageWaitingState get_message_waiting(const std::string &id = "");
   bool has_waiting_messages(const std::string &id = "");
@@ -859,10 +859,6 @@ class VoipStack : public Component {
 #ifdef USE_ESPHOME_VOIP_DIRECTORY
   struct DirectoryProvider { const void *owner{nullptr}; std::string account_id; };
   std::array<DirectoryProvider, 4> directory_providers_{};
-#ifdef USE_ESPHOME_VOIP_REGISTRATION
-  LazyCallbackManager<void(const std::string &)> account_changed_callbacks_{};
-  void publish_account_changed_(const std::string &id);
-#endif
 #endif
   // Empty by default. HA-facing YAML should set this to
   // hass.config.location_name through voip_stack.set_ha_peer_name for default
@@ -1276,6 +1272,8 @@ class VoipStack : public Component {
   bool force_direct_call_{false};
   uint32_t registration_keepalive_interval_ms_{15000};
   std::string default_line_{"direct"}, pending_line_;
+  LazyCallbackManager<void(const std::string &)> account_changed_callbacks_{};
+  void publish_account_changed_(const std::string &id);
   Trigger<std::string, std::string, int> registration_state_trigger_;
   std::atomic<SipTransport *> registration_dns_owner_{nullptr};
   void start_call_on_line_(const std::string &target, const std::string &line);

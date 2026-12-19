@@ -90,6 +90,8 @@ struct VoipStack {
  size_t registration_baseline_count_=0;
  std::unique_ptr<SipTransport>transport_=std::make_unique<SipTransport>();
  std::string default_line_="direct";
+ std::vector<std::string> changes;
+ void publish_account_changed_(const std::string &id){changes.push_back(id);}
  bool load_registration_saved_();bool write_registration_saved_(const SavedRegistration&);
  bool save_registration_override_(const std::string&,const SipAccountConfig*,bool);
  bool reset_account(const std::string&);
@@ -128,12 +130,14 @@ int main(){
  assert(!v.set_account(replacement,true));
  assert(!v.remove_account(first.id,true));
  assert(!v.reset_account(first.id));
+ assert(v.changes==std::vector<std::string>{"first"});
  assert(std::memcmp(v.registration_saved_.get(),overlay_before.data(),overlay_before.size())==0);
  assert(flash_blob==flash_before&&nvs_sets==sets_before&&nvs_commits==commits_before);
  assert(v.transport_->present&&v.transport_->active.id==first.id&&v.transport_->active.password==first.password);
  assert(live_allocations.size()==1);
  assert(v.set_account(replacement,false));assert(v.transport_->active.password==replacement.password);
  assert(v.remove_account(first.id,false));assert(!v.transport_->present);
+ assert(v.changes.size()==3&&v.changes.back()==first.id);
  assert(flash_blob==flash_before);
  fail_allocate=false;
  assert(v.set_account(first,false));
@@ -167,6 +171,7 @@ int main(){
  v.transport_->present=false;v.registration_baseline_count_=0;
  std::strcpy(v.registration_saved_->removed[0].data(),"orphan");
  assert(v.reset_account("orphan"));assert(v.registration_saved_->removed[0][0]==0);
+ assert(v.changes.size()==6&&v.changes.back()=="orphan");
  // Decode a valid on-flash pool of a different capacity without losing its account.
  const size_t header=offsetof(VoipStack::SavedRegistration,accounts);
  for(uint16_t old_count:{uint16_t(1),uint16_t(2),uint16_t(3),uint16_t(4)}){

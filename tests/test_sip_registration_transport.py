@@ -81,6 +81,7 @@ using esphome::voip_stack::BlfWatchConfig;
 using esphome::voip_stack::SipRegistration;
 using esphome::voip_stack::SipDigest;
 using esphome::voip_stack::SipAccountConfig;
+using esphome::voip_stack::SipAccountSummaries;
 using esphome::voip_stack::SipAccountSnapshot;
 using esphome::voip_stack::RegistrationState;
 '''

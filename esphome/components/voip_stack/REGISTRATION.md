@@ -263,3 +263,43 @@ account=fusion state=registered SIP=200
   account, domain, permissions and registrar logs.
 
 The callback logs only account ID, state and status, without credentials.
+
+## Reading the configured lines from C++
+
+With `USE_ESPHOME_VOIP_REGISTRATION`, call
+`size_t VoipStack::get_account_summaries(SipAccountSummaries &out) const`
+on the ESPHome main loop. The first returned entries contain all configured
+lines, including disabled accounts, runtime overrides and the managed `ha`
+account when provisioned. The fixed array holds `SipRegistration::CAPACITY`
+entries. Reading it takes one lock and allocates no heap memory.
+
+Each entry owns its NUL-terminated `account_id` and `username`, plus
+`registered`, `state` and `status_code`. Passwords, authentication usernames
+and server details stay private. The managed line reports its provisioned
+username. The outgoing caller display name is shared across lines.
+Use `registered` for connectivity. After a failed renewal a line
+can remain registered until its binding expires. Expiry then reports the
+change with the same retry state and last SIP status.
+
+Read once when opening a view. Subscribe once with
+`add_on_account_changed_callback` and a callback taking `const std::string &`
+for the account ID. It runs on the main loop after configuration or
+registration events, including removal and reset. Read the current list
+again when visible. Rows can move after removal, so identify a line by ID.
+
+This ESPHome boot lambda reports a retry only once the line is offline.
+
+```cpp
+#ifdef USE_ESPHOME_VOIP_REGISTRATION
+id(phone).add_on_account_changed_callback([](const std::string &changed) {
+  using namespace esphome::voip_stack;
+  SipAccountSummaries lines{};
+  const size_t count = id(phone).get_account_summaries(lines);
+  for (size_t i = 0; i < count; ++i) {
+    const auto &line = lines[i];
+    if (changed == line.account_id && !line.registered && line.state == RegistrationState::RETRY)
+      ESP_LOGD("phone", "Registration retry (SIP %u)", static_cast<unsigned>(line.status_code));
+  }
+});
+#endif
+```

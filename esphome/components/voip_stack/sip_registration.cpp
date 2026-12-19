@@ -626,7 +626,13 @@ void SipRegistration::tick(uint32_t now) {
     if (!a.occupied) continue;
     if (a.bound && reached(now, a.binding_expires_ms)) {
       a.bound = false;
-      if (a.desired && a.pending) this->state_(i, RegistrationState::REGISTERING, 0);
+      if (a.desired && a.pending) {
+        this->state_(i, RegistrationState::REGISTERING, 0);
+      } else if (a.desired && a.state == RegistrationState::RETRY && this->hooks_.notify != nullptr) {
+        // A failed refresh can leave the line usable until this instant.
+        // Report the loss of its binding while retaining the last SIP status.
+        this->hooks_.notify(this->hooks_.context, a.config.id, a.state, a.last_status);
+      }
     }
     if (a.pending && a.request_kind == RequestKind::KEEPALIVE &&
         (!a.bound || !a.desired || reached(now, a.registration_next_ms))) {

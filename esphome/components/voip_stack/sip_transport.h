@@ -128,6 +128,7 @@ class SipTransport : public SipPhoneTransport {
                       bool allow_missing = false);
   bool register_account(const std::string &id, bool enabled);
   bool is_registered(const std::string &id);
+  size_t get_account_summaries(SipAccountSummaries &out) const;
   bool get_account_snapshot(const std::string &id, SipAccountSnapshot *out);
   bool prepare_account_line(const std::string &id, std::string *host, uint16_t *port, bool *tcp);
   std::string registration_account_domain(const std::string &id) {

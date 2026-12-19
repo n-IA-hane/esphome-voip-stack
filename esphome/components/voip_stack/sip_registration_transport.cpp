@@ -645,6 +645,23 @@ bool SipTransport::register_account(const std::string& id, bool enabled) {
   this->wake_sip_task_();
   return result;
 }
+size_t SipTransport::get_account_summaries(SipAccountSummaries &out) const {
+  out.fill({});
+  LockGuard lock(this->dialog_mutex_);
+  if (!this->registration_.initialized()) return 0;
+  size_t count = 0;
+  for (size_t i = 0; i < SipRegistration::CAPACITY; ++i) {
+    const auto &account = this->registration_.account(i);
+    if (!account.occupied) continue;
+    auto &line = out[count++];
+    account.config.id.copy(line.account_id, sizeof(line.account_id) - 1);
+    account.config.username.copy(line.username, sizeof(line.username) - 1);
+    line.registered = account.bound && account.desired;
+    line.state = account.state;
+    line.status_code = account.last_status;
+  }
+  return count;
+}
 bool SipTransport::get_account_snapshot(const std::string &id, SipAccountSnapshot *out) {
   if (out == nullptr) return false;
   LockGuard lock(this->dialog_mutex_);
