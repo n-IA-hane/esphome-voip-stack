@@ -27,6 +27,19 @@ void copy_setting(char (&target)[N], const std::string& value) {
   std::memset(target, 0, N);
   std::memcpy(target, value.data(), std::min(value.size(), N - 1));
 }
+// Use a separate key so selecting a YAML line never persists its credentials.
+// The same managed slot may later be provisioned for a different SIP identity.
+struct SavedPreferredLine {
+  char id[33]{}, username[65]{}, domain[254]{};
+  bool load(nvs_handle_t handle) {
+    size_t size = sizeof(*this);
+    return handle != 0 && nvs_get_blob(handle, "preferred", this, &size) == ESP_OK && size == sizeof(*this) &&
+           !id[sizeof(id) - 1] && !username[sizeof(username) - 1] && !domain[sizeof(domain) - 1];
+  }
+  bool matches(const SipAccountConfig &config) const {
+    return config.id == id && config.username == username && config.domain == domain;
+  }
+};
 }  // namespace
 
 void VoipStack::add_registration_account(const std::string& id, const std::string& registrar, uint16_t port,
@@ -92,6 +105,12 @@ void VoipStack::initialize_registration_() {
   if (nvs_open("voip_reg", NVS_READWRITE, &this->registration_nvs_handle_) != ESP_OK)
     this->registration_nvs_handle_ = 0;
   this->load_registration_saved_();
+  SavedPreferredLine preferred;
+  const bool has_preference = preferred.load(this->registration_nvs_handle_);
+  const auto restore = [&](const SipAccountConfig &config) {
+    if (transport->set_account(config) && has_preference && preferred.matches(config))
+      this->default_line_ = config.id;
+  };
   for (size_t i = 0; i < this->registration_baseline_count_; ++i) {
     const auto base = this->registration_baseline_at_(i);
     bool overridden = false;
@@ -99,7 +118,7 @@ void VoipStack::initialize_registration_() {
       if (item.used && item.id[sizeof(item.id) - 1] == 0 && base.id == item.id) overridden = true;
     for (const auto& removed : this->registration_saved_->removed)
       if (removed.back() == 0 && base.id == removed.data()) overridden = true;
-    if (!overridden) transport->set_account(base);
+    if (!overridden) restore(base);
   }
   for (const auto& s : this->registration_saved_->accounts) {
     if (!s.used || s.removed || s.id[sizeof(s.id) - 1] || s.registrar[sizeof(s.registrar) - 1] ||
@@ -121,7 +140,7 @@ void VoipStack::initialize_registration_() {
     c.expires = s.expires;
     c.enabled = (s.enabled & 1U) != 0;
     c.allow_paging_auto_answer = (s.enabled & 2U) != 0;
-    if (c.valid()) transport->set_account(c);
+    if (c.valid()) restore(c);
   }
 }
 
@@ -256,7 +275,15 @@ bool VoipStack::set_account(const SipAccountConfig& config, bool persist) {
       return static_cast<VoipStack*>(ctx)->save_registration_override_(id, c, false);
     };
   const bool accepted = static_cast<SipTransport*>(this->transport_.get())->set_account(config, commit, this);
-  if (accepted) this->publish_account_changed_(config.id);
+#ifdef USE_VOIP_HA_AUTO_REGISTER
+  // Queued changes notify from the actual apply, after successful retirement
+  // and persistence. Selection must survive a failed or superseded operation.
+  if (is_managed_account_id(config.id)) return accepted;
+#endif
+  if (accepted) {
+    this->reconcile_outgoing_line_(config.id);
+    this->publish_account_changed_(config.id);
+  }
   return accepted;
 }
 bool VoipStack::remove_account(const std::string& id, bool persist) {
@@ -267,7 +294,10 @@ bool VoipStack::remove_account(const std::string& id, bool persist) {
       return static_cast<VoipStack*>(ctx)->save_registration_override_(id, nullptr, true);
     };
   if (!static_cast<SipTransport*>(this->transport_.get())->remove_account(id, commit, this)) return false;
-  if (this->default_line_ == id) this->default_line_ = "direct";
+#ifdef USE_VOIP_HA_AUTO_REGISTER
+  if (is_managed_account_id(id)) return true;
+#endif
+  this->reconcile_outgoing_line_(id);
   this->publish_account_changed_(id);
   return true;
 }
@@ -299,16 +329,21 @@ bool VoipStack::reset_account(const std::string& id) {
   const bool changed = has_baseline ? transport->set_account(baseline, commit, this)
                                            : transport->remove_account(id, commit, this, true);
   if (!changed) return false;
-  if (!has_baseline && this->default_line_ == id) this->default_line_ = "direct";
+#ifdef USE_VOIP_HA_AUTO_REGISTER
+  if (is_managed_account_id(id)) return true;
+#endif
+  this->reconcile_outgoing_line_(id);
   this->publish_account_changed_(id);
   return true;
 }
-size_t VoipStack::get_account_summaries(SipAccountSummaries &out) const {
+size_t VoipStack::get_account_summaries(SipAccountSummaries &out, SipAccountRegistrars *registrars) const {
   if (this->transport_ == nullptr) {
     out.fill({});
     return 0;
   }
-  return static_cast<const SipTransport *>(this->transport_.get())->get_account_summaries(out);
+  const auto count = static_cast<const SipTransport *>(this->transport_.get())->get_account_summaries(out, registrars);
+  for (size_t i = 0; i < count; ++i) out[i].selected = this->default_line_ == out[i].account_id;
+  return count;
 }
 bool VoipStack::get_account_snapshot(const std::string &id, SipAccountSnapshot *out) {
   return this->transport_ != nullptr &&
@@ -336,9 +371,59 @@ bool VoipStack::select_line(const std::string& id) {
   // Selecting a line changes only the next originate decision, never the
   // identity, authentication context or transport of a running call.
   if (id != "direct" && !this->is_registered(id)) return false;
+  this->set_outgoing_line_(id);
+  return true;
+}
+
+void VoipStack::set_outgoing_line_(const std::string &id) {
+  if (this->default_line_ == id) return;
   this->default_line_ = id;
   if (this->resolve_selected_dial_target_()) this->publish_destination_();
+  this->publish_account_changed_(id);
+}
+
+bool VoipStack::set_preferred_line(const std::string &id) {
+  SipAccountSnapshot line;
+  if (!this->get_account_snapshot(id, &line) || !line.registered || this->registration_nvs_handle_ == 0) return false;
+  SavedPreferredLine prior;
+  const bool stored = prior.load(this->registration_nvs_handle_);
+  if (!stored || !prior.matches(line.config)) {
+    SavedPreferredLine next;
+    copy_setting(next.id, line.config.id);
+    copy_setting(next.username, line.config.username);
+    copy_setting(next.domain, line.config.domain);
+    const auto handle = this->registration_nvs_handle_;
+    if (nvs_set_blob(handle, "preferred", &next, sizeof(next)) != ESP_OK) return false;
+    if (nvs_commit(handle) != ESP_OK) {
+      if (stored) nvs_set_blob(handle, "preferred", &prior, sizeof(prior));
+      else nvs_erase_key(handle, "preferred");
+      nvs_commit(handle);
+      return false;
+    }
+  }
+  this->set_outgoing_line_(id);
   return true;
+}
+
+void VoipStack::reconcile_outgoing_line_(const std::string &id) {
+  SavedPreferredLine preferred;
+  const bool chosen = preferred.load(this->registration_nvs_handle_) && id == preferred.id;
+  if (!chosen && id != this->default_line_) return;
+  SipAccountSnapshot line;
+  if (this->get_account_snapshot(id, &line) && (!chosen || preferred.matches(line.config))) return;
+  if (chosen) {
+    nvs_erase_key(this->registration_nvs_handle_, "preferred");
+    nvs_commit(this->registration_nvs_handle_);
+  }
+  if (id != this->default_line_) return;
+  // Return to the configured default, never to the next occupied pool slot.
+  // The primary HA line remains the HA route while waiting for provisioning.
+  this->default_line_ = this->configured_line_;
+#ifdef USE_VOIP_HA_AUTO_REGISTER
+  if (!is_managed_account_id(id))
+#endif
+    if (this->default_line_ == id) this->default_line_ = "direct";
+  if (this->resolve_selected_dial_target_()) this->publish_destination_();
 }
 void VoipStack::start_call_on_line_(const std::string &target, const std::string &line) {
   if (!this->can_start_call_()) return;
@@ -370,6 +455,10 @@ void VoipStack::registration_state_callback_(void* ctx, const std::string& id, R
                                              uint16_t status) {
   auto* self = static_cast<VoipStack*>(ctx);
   self->defer([self, id, state, status]() {
+#ifdef USE_VOIP_HA_AUTO_REGISTER
+    if (state == RegistrationState::DISABLED && status == 0 && is_managed_account_id(id))
+      self->reconcile_outgoing_line_(id);
+#endif
     self->registration_state_trigger_.trigger(id, registration_state_name(state), status);
 #ifdef USE_ESPHOME_VOIP_BLF
     self->sync_blf_contacts_();

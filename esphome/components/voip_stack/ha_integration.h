@@ -10,6 +10,49 @@
 #include "voip_stack.h"
 
 namespace esphome::voip_stack {
+#if defined(USE_ESPHOME_VOIP_REGISTRATION) && defined(USE_API_USER_DEFINED_ACTION_RESPONSES_JSON)
+// CustomAPIDevice's void callbacks cannot return a result. Use ESPHome's native
+// response descriptor so the provisioning client can read the occupied lines
+// and actual compiled capacity on its verified connection, including after boot.
+class SipLineInventory final : public api::UserServiceDynamic<> {
+ public:
+  explicit SipLineInventory(VoipStack *phone) : UserServiceDynamic("get_sip_accounts", {}), phone_(phone) {}
+
+  api::ListEntitiesServicesResponse encode_list_service_response() override {
+    auto info = UserServiceDynamic::encode_list_service_response();
+    info.supports_response = api::enums::SUPPORTS_RESPONSE_ONLY;
+    return info;
+  }
+
+ protected:
+  void execute(uint32_t call_id, bool return_response) override {
+    if (call_id == 0) return;
+    auto *server = api::global_api_server;
+    server->send_action_response_json(call_id, true, {}, [this](JsonObject root) {
+      root["capacity"] = SipRegistration::CAPACITY;
+      JsonArray lines = root["lines"].to<JsonArray>();
+      SipAccountSummaries summaries;
+      SipAccountRegistrars registrars;
+      const auto count = this->phone_->get_account_summaries(summaries, &registrars);
+      for (size_t i = 0; i < count; ++i) {
+        const auto &line = summaries[i];
+        JsonObject row = lines.add<JsonObject>();
+        row["id"] = std::string_view(line.account_id);
+        row["username"] = std::string_view(line.username);
+        row["registrar"] = registrars[i];
+        row["selected"] = line.selected;
+        row["state"] = line.state == RegistrationState::UNREGISTERING ? "disconnecting" :
+                       line.registered ? "connected" :
+                       line.state == RegistrationState::REGISTERING ? "connecting" : "disconnected";
+      }
+    }, return_response);
+    server->unregister_active_action_call(call_id);
+  }
+
+  VoipStack *phone_;
+};
+#endif
+
 // Native API adapter only. The parent retains all call and phonebook ownership.
 class VoipHAIntegration : public Component, public api::CustomAPIDevice, public Parented<VoipStack> {
  public:
@@ -38,6 +81,9 @@ class VoipHAIntegration : public Component, public api::CustomAPIDevice, public 
     this->register_service(&VoipHAIntegration::set_ha_display_name, "set_ha_display_name", {"name"});
 #endif
 #ifdef USE_ESPHOME_VOIP_REGISTRATION
+#ifdef USE_API_USER_DEFINED_ACTION_RESPONSES_JSON
+    api::global_api_server->register_user_service(new SipLineInventory(this->parent_));
+#endif
     this->register_service(&VoipHAIntegration::set_account, "set_account",
         {"account_id", "registrar", "port", "domain", "username", "password", "auth_username", "proxy", "proxy_port", "transport", "expires", "persist"});
     this->register_service(&VoipHAIntegration::remove_account, "remove_account", {"account_id", "persist"});
@@ -59,7 +105,7 @@ class VoipHAIntegration : public Component, public api::CustomAPIDevice, public 
       std::string password, std::string auth_username, std::string proxy, int32_t proxy_port,
       std::string transport, int32_t expires, bool persist) {
 #ifdef USE_VOIP_HA_AUTO_REGISTER
-    if (transport == "auto" && id == "ha") transport = this->parent_->configured_sip_transport_name();
+    if (transport == "auto" && is_managed_account_id(id)) transport = this->parent_->configured_sip_transport_name();
 #endif
     if (port < 1 || port > 65535 || proxy_port < 1 || proxy_port > 65535 || expires < 30 || expires > 86400 ||
         (transport != "udp" && transport != "tcp")) return;

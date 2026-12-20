@@ -118,7 +118,7 @@ void managed_subscription_handover(Harness &lab, SipTransport &transport, const 
   unsigned now = 10;
   if (scenario == "watch-notify" || scenario == "watch-timeout") {
     transport.step(now);
-    assert(saved.count == 0 && transport.managed_update_->active);
+    assert(saved.count == 0 && transport.managed_updates_[0]);
     if (scenario == "watch-notify") {
       for (const auto &request : retirements)
         notifier.notify(subscriptions, lab.first, 0, request, 2, ++now, true);
@@ -127,7 +127,7 @@ void managed_subscription_handover(Harness &lab, SipTransport &transport, const 
     }
   }
   transport.step(++now);
-  assert(saved.count == 1 && !transport.managed_update_->active);
+  assert(saved.count == 1 && !transport.managed_updates_[0]);
   assert(subscriptions.state(1).waiting && lab.manager.is_registered(second.id));
   notifier.notify(subscriptions, lab.second, 1, independent, 2, ++now);
   notifier.notify(subscriptions, lab.first, 0, previous, 3, ++now, true, 481);

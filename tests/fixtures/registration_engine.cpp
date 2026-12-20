@@ -549,6 +549,60 @@ int main(int argc, char** argv) {
     std::cout << "PASS async " << (tcp ? "tcp" : "udp") << "\n";
     return 0;
   }
+  if (scenario == "boot-address") {
+    // Both restored lines reach the worker before the interface has IPv4.
+    c.id = "ha";
+    auto other = h.config("ha:2", 1);
+    c.registrar = other.registrar = "127.0.0.1";
+    const auto online = h.hooks.local_ip;
+    h.hooks.local_ip = [](void *, uint32_t) { return std::string(); };
+    h.manager.set_hooks(h.hooks);
+    assert(h.manager.set_account(c, 0) && h.manager.set_account(other, 0));
+    for (uint32_t now = 0; now <= 4000; now += 1000) {
+      h.manager.tick(now);
+      uint32_t wait = 0;
+      assert(h.manager.next_deadline(now, &wait) && wait == 1000);
+      for (size_t i = 0; i < 2; ++i) {
+        const auto &line = h.manager.account(i);
+        assert(line.scheduled && !line.pending && !line.bound && line.cseq == 0);
+        assert(line.failures == 0 && line.last_status == 0 && line.request.empty());
+      }
+      h.hooks.local_ip = [](void *, uint32_t) { return std::string("0.0.0.0"); };
+      h.manager.set_hooks(h.hooks);
+    }
+    h.hooks.local_ip = online;
+    h.manager.set_hooks(h.hooks);
+    h.manager.tick(4600);
+    assert(h.manager.account(0).cseq == 0 && h.manager.account(1).cseq == 0);
+    h.manager.tick(5000);
+    const auto first = h.first.receive(), second = h.second.receive();
+    assert(field(first, "CSeq") == "1 REGISTER" && field(second, "CSeq") == "1 REGISTER");
+    // A real registrar error still starts the normal 30 s backoff. Waiting
+    // for the interface did not consume any of this account's retry budget.
+    h.feed(h.first, response(first, 503), 5100);
+    h.feed(h.second, h.success(second), 5100, 1);
+    const auto &line = h.manager.account(0);
+    assert(line.state == RegistrationState::RETRY && line.last_status == 503 && line.failures == 1);
+    assert(h.manager.is_registered(other.id) && line.next_ms == 35100);
+    h.manager.tick(35099);
+    assert(line.cseq == 1);
+    h.manager.tick(35100);
+    const auto retry = h.first.receive();
+    assert(field(retry, "CSeq") == "2 REGISTER");
+    h.feed(h.first, response(retry, 503, "Retry-After: 65\r\n"), 35200);
+    assert(line.next_ms == 100200);
+    h.manager.tick(100200);
+    h.feed(h.first, h.success(h.first.receive(), 60), 100300);
+    assert(h.manager.is_registered(c.id) && h.manager.is_registered(other.id));
+    // A later loss of the local address at renewal remains a transport failure.
+    const auto renewal = line.next_ms;
+    h.hooks.local_ip = [](void *, uint32_t) { return std::string(); };
+    h.manager.set_hooks(h.hooks);
+    h.manager.tick(renewal);
+    assert(line.last_status == 503 && line.failures == 1 && line.next_ms == renewal + 30000);
+    std::cout << "PASS boot-address " << (tcp ? "tcp" : "udp") << "\n";
+    return 0;
+  }
   if (scenario == "send-rejected") {
     h.hooks.send = [](void*, size_t, std::string_view, uint32_t, uint16_t, bool) { return false; };
     h.manager.set_hooks(h.hooks);

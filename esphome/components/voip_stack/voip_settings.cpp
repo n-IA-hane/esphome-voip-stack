@@ -13,6 +13,9 @@
 #include <cstring>
 
 #include "sip_message.h"
+#if defined(USE_VOIP_HA_AUTO_REGISTER) && defined(USE_ESPHOME_VOIP_DIRECTORY)
+#include "sip_transport.h"
+#endif
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 
@@ -356,6 +359,16 @@ std::string VoipStack::normalize_phonebook_for_transport_(const std::string &con
   return out;
 }
 
+#if defined(USE_VOIP_HA_AUTO_REGISTER) && defined(USE_ESPHOME_VOIP_DIRECTORY)
+bool VoipStack::use_managed_directory_line_(const ContactEntry &entry, std::string_view account) const {
+  // LDAP and BLF retain their HA provider. Only the outgoing call uses
+  // the user's chosen identity on that PBX.
+  return entry.provider != nullptr && account == "ha" && this->default_line_ != "ha" &&
+         is_managed_account_id(this->default_line_) && this->transport_ != nullptr &&
+         static_cast<const SipTransport *>(this->transport_.get())->same_registrar("ha", this->default_line_);
+}
+#endif
+
 bool VoipStack::resolve_selected_dial_target_() {
   if (this->selected_dial_target_.empty()) return false;
   if (this->call_state_.load(std::memory_order_acquire) != CallState::IDLE) return false;
@@ -365,12 +378,18 @@ bool VoipStack::resolve_selected_dial_target_() {
   const auto account_for = [this](const ContactEntry &entry) { return this->get_contact_account_view(entry); };
   for (size_t i = 0; i < this->phonebook_.size(); ++i) {
     const auto *entry = this->phonebook_.at(i);
-#ifdef USE_ESPHOME_VOIP_REGISTRATION
-    if (this->default_line_ != "direct" && account_for(*entry) != this->default_line_) continue;
-#endif
     if (entry->stable_id() != this->selected_dial_target_ &&
         std::string_view(entry->route) != this->selected_dial_target_ &&
         (entry->number.empty() || std::string_view(entry->number) != this->selected_dial_target_)) continue;
+#ifdef USE_ESPHOME_VOIP_REGISTRATION
+    if (this->default_line_ != "direct" && account_for(*entry) != this->default_line_) {
+#if defined(USE_VOIP_HA_AUTO_REGISTER) && defined(USE_ESPHOME_VOIP_DIRECTORY)
+      if (!this->use_managed_directory_line_(*entry, account_for(*entry))) continue;
+#else
+      continue;
+#endif
+    }
+#endif
     if (match != nullptr) return previously_resolved;  // Keep the explicit target when a directory is ambiguous.
     match = entry;
   }
@@ -450,20 +469,25 @@ bool VoipStack::set_contact(const std::string &name) {
 
 bool VoipStack::call_contact(const std::string &id, std::string_view account) {
   if (!this->can_start_call_()) return false;
-#ifdef USE_ESPHOME_VOIP_REGISTRATION
-  if (!account.empty() && account != "direct" && !this->is_registered(std::string(account))) return false;
-#else
+#ifndef USE_ESPHOME_VOIP_REGISTRATION
   if (!account.empty() && account != "direct") return false;
 #endif
   const auto account_for = [this](const ContactEntry &entry) { return this->get_contact_account_view(entry); };
   const auto *entry = this->phonebook_.find_id(id, account, account_for);
   if (entry == nullptr) return false;
+#ifdef USE_ESPHOME_VOIP_REGISTRATION
+  std::string line(account_for(*entry));
+#if defined(USE_VOIP_HA_AUTO_REGISTER) && defined(USE_ESPHOME_VOIP_DIRECTORY)
+  if (this->use_managed_directory_line_(*entry, line)) line = this->default_line_;
+#endif
+  if (!account.empty() && line != "direct" && !this->is_registered(line)) return false;
+#endif
   if (!this->phonebook_.select(id, account, account_for)) return false;
   this->contact_selection_changed_();
   this->pending_dialplan_target_.clear();
   this->publish_destination_();
 #ifdef USE_ESPHOME_VOIP_REGISTRATION
-  this->pending_line_ = this->get_contact_account(id, account);
+  this->pending_line_ = std::move(line);
 #endif
   this->start();
 #ifdef USE_ESPHOME_VOIP_REGISTRATION

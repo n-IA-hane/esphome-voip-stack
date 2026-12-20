@@ -15,6 +15,8 @@ def test_managed_account_codegen_reserves_real_registration_owner(tmp_path):
     assert "#define USE_VOIP_HA_AUTO_REGISTER" in defines
     assert "#define USE_ESPHOME_VOIP_REGISTRATION" in defines
     assert "#define VOIP_REGISTRATION_CAPACITY 2" in defines
+    assert "#define USE_API_USER_DEFINED_ACTION_RESPONSES_JSON" in defines
+    assert "#define USE_JSON" in defines
     assert 'configure_registration(false, "ha")' in main
     assert "phone_registration_accounts" not in main
     assert "USE_ESPHOME_VOIP_MWI" not in defines
@@ -42,6 +44,7 @@ def test_omitted_or_false_auto_register_preserves_direct_legacy(tmp_path, option
     defines = next(tmp_path.rglob("defines.h")).read_text()
     assert "USE_VOIP_HA_AUTO_REGISTER" not in defines
     assert "USE_ESPHOME_VOIP_REGISTRATION" not in defines
+    assert "USE_API_USER_DEFINED_ACTION_RESPONSES_JSON" not in defines
     assert "configure_registration" not in main
     assert "VoipHAIntegration" in main and "voip_state" in main
     assert "->set_endpoint_sensor(" not in main
@@ -87,3 +90,4 @@ def test_quoted_false_uses_the_same_optional_boolean_contract(tmp_path):
     defines = next(tmp_path.rglob("defines.h")).read_text()
     assert "USE_VOIP_HA_AUTO_REGISTER" not in defines
     assert "USE_ESPHOME_VOIP_REGISTRATION" not in defines
+    assert "USE_API_USER_DEFINED_ACTION_RESPONSES_JSON" not in defines

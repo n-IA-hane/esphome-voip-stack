@@ -15,7 +15,7 @@ def managed_mwi_binary(tmp_path_factory):
     code = '#include "sip_account_view.h"\nusing esphome::voip_stack::SipAccountSnapshot;\n'
     code += mwi_transport_source().split("int main(int argc,char**argv)")[0]
     adapter = (SOURCE / "sip_registration_transport.cpp").read_text()
-    for marker in ["bool SipTransport::queue_managed_account_(", "bool SipTransport::managed_account_needs_main_loop_(",
+    for marker in ["bool SipTransport::queue_managed_account_(", "size_t SipTransport::ready_managed_account_(",
                    "void SipTransport::notify_managed_account_main_loop_(", "void SipTransport::pump_managed_account_(",
                    "void SipTransport::registration_notify_("]:
         code += "\n" + block(adapter, marker)
@@ -46,7 +46,6 @@ int main(int argc,char**argv){
  assert(argc==3);const bool tcp=std::string(argv[1])=="tcp";const std::string mode=argv[2];
  const std::string original_user = "Caffè 20%@Casa";
  SipTransport phone;Peer old_peer(tcp),new_peer(tcp);bind_account(phone,old_peer,original_user);
- phone.managed_update_.reset(new SipTransport::ManagedAccountUpdate);
  SipMwi::Hooks hooks;hooks.context=&phone;hooks.send=SipTransport::registration_send_view_;hooks.reply=SipTransport::registration_mwi_reply_;
  hooks.local_ip=SipTransport::registration_local_ip_;hooks.random=esp_random;hooks.hash=SipTransport::registration_hash_;hooks.local_port=phone.sip_port_;
  phone.mwi_.set_hooks(hooks);phone.pump_registration_mwi_(clock_ms);const auto subscribe=one(old_peer,"SUBSCRIBE ");
@@ -80,7 +79,7 @@ int main(int argc,char**argv){
  feed(phone,old_peer,response(unregister,200));feed(phone,old_peer,response(unsubscribe,200));sip_step(phone,wake);
  assert(!phone.registration_.account(0).bound&&!phone.registration_subscriptions_retired_(0));
  const auto wake_count=wake.count;for(unsigned pass=0;pass<3;++pass)sip_step(phone,wake);
- assert(wake.count==wake_count&&saved.commits==0&&phone.managed_update_->active);
+ assert(wake.count==wake_count&&saved.commits==0&&phone.managed_updates_[0]);
  assert(phone.registration_.account(0).config.username==original_user&&phone.registration_.account(0).config_revision==revision);
  assert((tcp?phone.registration_flows_[0].socket.load():phone.sip_socket_)==original_fd);
  if(mode=="terminal"){
@@ -88,7 +87,7 @@ int main(int argc,char**argv){
  }else if(mode=="timer-n")clock_ms+=32001;
  else{assert(tcp&&mode=="flow-loss");std::thread worker([&]{phone.handle_tcp_peer_loss_(&phone.registration_flows_[0]);});worker.join();}
  sip_step(phone,wake);assert(phone.registration_subscriptions_retired_(0));
- assert(saved.commits==1&&saved.config.username=="new-managed-user"&&!phone.managed_update_->active);
+ assert(saved.commits==1&&saved.config.username=="new-managed-user"&&!phone.managed_updates_[0]);
  assert(phone.registration_.account(0).config_revision!=revision&&phone.registration_.account(0).config.password=="new-fixture-password");
  // The host controls only connection completion. Production queued bytes,
  // retirement and TCP record send remain the actual methods under test.

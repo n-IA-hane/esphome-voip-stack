@@ -237,11 +237,6 @@ void VoipStack::start_call_() {
 }
 
 void VoipStack::start_call_attempt_(bool via_ha) {
-#ifdef USE_VOIP_HA_AUTO_REGISTER
-  const std::string &caller_name = this->get_caller_display_name();
-#else
-  const std::string &caller_name = this->device_name_;
-#endif
   const CallSnapshot previous = this->snapshot_call_identity_();
   std::string dial_ip = this->get_current_contact_ip();
   uint16_t dial_port = this->get_current_contact_port();
@@ -286,6 +281,13 @@ void VoipStack::start_call_attempt_(bool via_ha) {
   if (sip != nullptr && outgoing_line != "direct") {
     caller_route = sip->registration_account_username(outgoing_line);
   }
+#endif
+#ifdef USE_VOIP_HA_AUTO_REGISTER
+  // The legacy display-name action describes the primary HA account only.
+  const std::string &caller_name = outgoing_line != "ha" && is_managed_account_id(outgoing_line)
+      ? caller_route : this->get_caller_display_name();
+#else
+  const std::string &caller_name = this->device_name_;
 #endif
   const std::string dest_route = via_ha ? previous.dest_route : !this->pending_dialplan_target_.empty()
       ? this->pending_dialplan_target_

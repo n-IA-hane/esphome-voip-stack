@@ -31,6 +31,9 @@ def registration_transport_source(*, full_invite=False):
     header = (SOURCE / "sip_transport.h").read_text()
     adapter = (SOURCE / "sip_registration_transport.cpp").read_text()
     code = wire_source(full_invite=full_invite)
+    # Match the production const account queries' mutable dialog lock.
+    code = code.replace("tcp_tx_pending_mutex_,dialog_mutex_,media_lifecycle_mutex_;",
+                        "tcp_tx_pending_mutex_,media_lifecycle_mutex_;mutable Mutex dialog_mutex_;")
     # Enable the new code after standard fixture includes have been declared.
     begin = header.index("  SipRegistration registration_;")
     members = conditional_body(header, begin)
@@ -57,6 +60,7 @@ def registration_transport_source(*, full_invite=False):
     for name in names:
         marker = next(line for line in adapter.splitlines() if "SipTransport::" + name + "(" in line)
         code += "\n" + block(adapter, marker)
+    code += "\n#ifdef USE_VOIP_HA_AUTO_REGISTER\n" + block(adapter, "bool SipTransport::account_slot_available_(") + "\n#endif\n"
     if "SipTransport::signaling_flows_()" not in code:
         marker = next(line for line in adapter.splitlines() if "SipTransport::signaling_flows_()" in line)
         code += "\n" + block(adapter, marker)
@@ -78,6 +82,11 @@ using esphome::voip_stack::BlfWatchConfig;
 #endif
 #endif
 #include <openssl/evp.h>
+#ifdef USE_VOIP_HA_AUTO_REGISTER
+using esphome::voip_stack::MANAGED_ACCOUNT_LIMIT;
+using esphome::voip_stack::is_managed_account_id;
+using esphome::voip_stack::managed_account_index;
+#endif
 using esphome::voip_stack::SipRegistration;
 using esphome::voip_stack::SipDigest;
 using esphome::voip_stack::SipAccountConfig;

@@ -11,6 +11,8 @@ def managed_api_binary(tmp_path_factory):
     folder = tmp_path_factory.mktemp("managed-native-api")
     header = (SOURCE / "ha_integration.h").read_text()
     adapter = header[header.index("class VoipHAIntegration"):header.index("}  // namespace")]
+    registration = (SOURCE / "sip_registration.h").read_text()
+    managed_ids = registration[registration.index("inline constexpr size_t MANAGED_ACCOUNT_LIMIT"):].split("#endif", 1)[0]
     source = folder / "adapter.cpp"
     source.write_text(r'''
 #include <array>
@@ -63,7 +65,7 @@ void set_ha_peer_name(std::string){}
  void add_contact(std::string){}void remove_contact(std::string){}
  void flush_contacts(){}
 };
-''' + adapter + r'''
+''' + managed_ids + adapter + r'''
 }}
 using namespace esphome::voip_stack;
 int main(int argc,char**argv){
@@ -79,13 +81,13 @@ int main(int argc,char**argv){
  auto&service=adapter.services.at("set_account");
  const std::vector<std::string>expected{"account_id","registrar","port","domain","username","password","auth_username","proxy","proxy_port","transport","expires","persist"};
  assert(service.args==expected);
- const std::string id=scenario=="manual-auto"?"qa":"ha";
+ const std::string id=scenario=="manual-auto"?"qa":scenario=="extra"?"ha:2":"ha";
  std::vector<Value>payload{std::string(id),std::string("192.0.2.10"),int32_t(5060),std::string("192.0.2.10"),
   std::string("controlled-user"),std::string("controlled-private-value"),std::string("controlled-user"),std::string(""),
   int32_t(5060),std::string(scenario=="explicit"?"udp":"auto"),int32_t(3600),true};
  service.invoke(payload);
  if(scenario=="manual-auto"){assert(parent.writes==0);return 0;}
- if(scenario=="auto"){
+ if(scenario=="auto"||scenario=="extra"){
 #ifdef USE_VOIP_HA_AUTO_REGISTER
   assert(parent.writes==1);
   assert(parent.account.tcp==tcp);
@@ -93,7 +95,7 @@ int main(int argc,char**argv){
   assert(parent.writes==0);return 0;
 #endif
  }else{assert(parent.writes==1&&!parent.account.tcp);}
- assert(parent.persisted&&parent.account.id=="ha"&&parent.account.password=="controlled-private-value");
+ assert(parent.persisted&&parent.account.id==id&&parent.account.password=="controlled-private-value");
  assert(parent.account.registrar=="192.0.2.10"&&parent.account.domain=="192.0.2.10"&&parent.account.port==5060);
  assert(parent.account.username==parent.account.auth_username&&parent.account.expires==3600);
 #ifdef USE_VOIP_HA_AUTO_REGISTER
@@ -123,7 +125,7 @@ int main(int argc,char**argv){
 
 @pytest.mark.parametrize("managed", [True, False])
 @pytest.mark.parametrize("transport", ["udp", "tcp"])
-@pytest.mark.parametrize("scenario", ["auto", "explicit", "manual-auto"])
+@pytest.mark.parametrize("scenario", ["auto", "extra", "explicit", "manual-auto"])
 def test_inventory_callback_executes_home_account_payload(managed_api_binary, managed, transport, scenario):
     run = subprocess.run([managed_api_binary[managed], transport, scenario], capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr

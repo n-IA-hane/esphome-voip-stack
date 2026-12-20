@@ -128,7 +128,7 @@ class SipTransport : public SipPhoneTransport {
                       bool allow_missing = false);
   bool register_account(const std::string &id, bool enabled);
   bool is_registered(const std::string &id);
-  size_t get_account_summaries(SipAccountSummaries &out) const;
+  size_t get_account_summaries(SipAccountSummaries &out, SipAccountRegistrars *registrars = nullptr) const;
   bool get_account_snapshot(const std::string &id, SipAccountSnapshot *out);
   bool prepare_account_line(const std::string &id, std::string *host, uint16_t *port, bool *tcp);
   std::string registration_account_domain(const std::string &id) {
@@ -141,6 +141,16 @@ class SipTransport : public SipPhoneTransport {
     const int index = this->registration_.find(id);
     return index >= 0 ? this->registration_.account(index).config.username : std::string();
   }
+#if defined(USE_VOIP_HA_AUTO_REGISTER) && defined(USE_ESPHOME_VOIP_DIRECTORY)
+  bool same_registrar(const std::string &first, const std::string &second) const {
+    LockGuard lock(this->dialog_mutex_);
+    const int a = this->registration_.find(first), b = this->registration_.find(second);
+    if (a < 0 || b < 0) return false;
+    const auto &left = this->registration_.account(a).config;
+    const auto &right = this->registration_.account(b).config;
+    return left.registrar == right.registrar && left.port == right.port && left.domain == right.domain;
+  }
+#endif
   void clear_account_line();
   using RegistrationCallback = void (*)(void *, const std::string &, RegistrationState, uint16_t);
   using RegistrationWakeCallback = void (*)(void *, SipTransport *);
@@ -1018,12 +1028,15 @@ class SipTransport : public SipPhoneTransport {
     AccountCommit commit{nullptr};
     void *context{nullptr};
     uint32_t retiring_revision{0};
-    bool active{false}, removing{false}, retiring{false}, restore_registration{false};
+    bool removing{false}, retiring{false}, restore_registration{false}, desired{false};
   };
-  std::unique_ptr<ManagedAccountUpdate> managed_update_;
+  // Only allocate while a change is pending. A call or an unregister on one
+  // line must not suppress, overwrite or delay a change to another identity.
+  std::array<std::unique_ptr<ManagedAccountUpdate>, MANAGED_ACCOUNT_LIMIT> managed_updates_{};
   std::atomic<uint16_t> managed_retirement_status_{0};
+  bool account_slot_available_(const std::string &id, bool after_removals) const;
   bool queue_managed_account_(const SipAccountConfig &config, bool removing, AccountCommit commit, void *context);
-  bool managed_account_needs_main_loop_() const;
+  size_t ready_managed_account_() const;
   void notify_managed_account_main_loop_();
   void pump_managed_account_(uint32_t now);
 #endif

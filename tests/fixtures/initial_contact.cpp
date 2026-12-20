@@ -38,6 +38,8 @@ struct VoipStack {
   CONTACT_SELECTION_CHANGED
   bool set_contact(const std::string &);
   bool select_line(const std::string &);
+  void set_outgoing_line_(const std::string &);
+  void publish_account_changed_(const std::string &) {}
   void next_contact(); void prev_contact();
   void publish_phonebook_changed_();
   std::string_view get_contact_account_view(const ContactEntry &) const;

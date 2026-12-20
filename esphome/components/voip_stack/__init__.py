@@ -27,8 +27,15 @@ DEPENDENCIES = ["esp32"]
 
 def AUTO_LOAD(config):
     from .ha_integration import enabled
-    return (["ring_buffer"] + (["text_sensor", "text", "switch"] if enabled(config) else [])
-            + (["video_renderer"] if config.get("video", {}).get("codec") == "h264" else []))
+    components = ["ring_buffer"]
+    if enabled(config):
+        components.extend(("text_sensor", "text", "switch"))
+        ha_config = config.get("ha_integration")
+        if "registration" in config or (isinstance(ha_config, dict) and ha_config.get("auto_register")):
+            components.append("json")
+    if config.get("video", {}).get("codec") == "h264":
+        components.append("video_renderer")
+    return components
 
 _LOGGER = logging.getLogger(__name__)
 

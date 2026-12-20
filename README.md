@@ -87,8 +87,13 @@ have different hardware and format limits.
 
 ### Two accounts on one phone
 
-Replace the previous `registration` block with this one to keep independent
-registrations. `account_id` is the local line name used by actions; it need not
+Using VoIP Stack for Home Assistant? Keep the first assignment and add the
+same ESP under **Physical phones** on the second SIP account. On a display
+with the shared Options menu, open **SIP accounts** and tap **Set as default**
+to choose the outgoing line. The handset remembers the choice after restart.
+
+For two manual registrations, replace the previous `registration` block with
+this one. `account_id` is the local line name used by actions; it need not
 match the SIP username. The default pool holds two accounts and can be set to
 at most four. The phone still handles one conversation at a time.
 
@@ -372,14 +377,15 @@ voip_stack:
     auto_register: true
 ```
 
-The existing ESPHome API connection exposes real `set_ha_display_name` and
-`set_account` actions for HA provisioning. HA supplies account `ha`, its
-credentials and registrar; `transport: auto` follows the configured SIP UDP/TCP
-transport. This enables registration with default line `ha` and reserves one
-account slot. Manual PBX accounts can coexist within `registration.max_accounts`
-(default 2, maximum 4); they use another account ID and explicit UDP/TCP.
-An explicit `registration.default_line` still selects the default outgoing line.
-`start_call_on_line` can select a manual account for an individual call.
+Home Assistant sends the first account as `ha` over the existing ESPHome API.
+Add the same phone on another SIP account to register an additional line.
+The default firmware has two slots. Set `registration.max_accounts` to 3 or 4
+for a larger handset. A manual PBX account occupies a slot too.
+
+The `get_sip_accounts` action reports the available capacity and the configured
+lines. Each line shows its SIP username, registrar, connection state and
+outgoing selection. A selection made on the display survives a restart.
+Use `start_call_on_line` to choose another line for just one call.
 
 Identical provisioning keeps the current binding and call. Changes wait for the
 current call and the old registration transaction before applying the latest

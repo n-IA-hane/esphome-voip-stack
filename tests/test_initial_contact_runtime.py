@@ -27,6 +27,7 @@ def initial_contact_binary(tmp_path_factory, request):
                "uint16_t VoipStack::get_current_contact_rtp_port(", "bool VoipStack::get_current_contact_sip_transport_tcp("]
     methods = "\n".join(block(settings, marker) for marker in markers)
     methods += "\n" + block((CORE / "voip_registration.cpp").read_text(), "bool VoipStack::select_line(")
+    methods += "\n" + block((CORE / "voip_registration.cpp").read_text(), "void VoipStack::set_outgoing_line_(")
     source = source.replace("CONTACT_SELECTION_CHANGED", block(header, "void contact_selection_changed_("))
     source = source.replace("METHODS", methods)
     path = folder / "initial.cpp"

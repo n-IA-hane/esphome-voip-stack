@@ -22,11 +22,12 @@ struct SipTransport {
   mutable std::mutex dialog_mutex_;
   SipRegistration &registration_;
   explicit SipTransport(SipRegistration &reg): registration_(reg) {}
-  size_t get_account_summaries(SipAccountSummaries &) const;
+  size_t get_account_summaries(SipAccountSummaries &, SipAccountRegistrars * = nullptr) const;
 };
 struct VoipStack {
   std::unique_ptr<SipTransport> transport_;
-  size_t get_account_summaries(SipAccountSummaries &) const;
+  std::string default_line_{"ha"};
+  size_t get_account_summaries(SipAccountSummaries &, SipAccountRegistrars * = nullptr) const;
   std::vector<std::function<void()>> queue;
   void defer(std::function<void()> callback) { queue.push_back(callback); }
   void drain() { for (auto &callback : queue) callback(); queue.clear(); }
@@ -72,7 +73,7 @@ int main(int argc, char **) {
   phone.publish_account_changed_("ha");
   assert(changes == 0);
   phone.drain();
-  assert(changes == 1 && rows[0].username == ha.username && !rows[0].registered);
+  assert(changes == 1 && rows[0].username == ha.username && rows[0].selected && !rows[0].registered);
   std::thread worker([&] { LockGuard lock(phone.transport_->dialog_mutex_); h.manager.tick(0); });
   worker.join();
   assert(changes == 1);
@@ -101,9 +102,11 @@ int main(int argc, char **) {
   manual.username.clear();
   for (int i = 0; i < 32; ++i) manual.username += "é";
   assert(h.manager.set_account(manual, 0));
-  assert(phone.get_account_summaries(rows) == 4);
+  SipAccountRegistrars registrars;
+  assert(phone.get_account_summaries(rows, &registrars) == 4);
+  assert(registrars[0] == ha.registrar && registrars[3] == manual.registrar);
   assert(rows[3].account_id == manual.id && rows[3].username == manual.username);
-  assert(!rows[3].registered && rows[3].state == RegistrationState::DISABLED);
+  assert(!rows[3].registered && !rows[3].selected && rows[3].state == RegistrationState::DISABLED);
   assert(h.manager.remove_account("temporary"));
   assert(phone.get_account_summaries(rows) == 3 && rows[2].account_id == manual.id);
   assert(!rows[3].username[0] && !rows[3].account_id[0]);

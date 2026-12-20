@@ -11,6 +11,15 @@ from test_refer_dialog_runtime import ROOT, SOURCE, block
 
 @pytest.fixture(scope="module")
 def managed_binary(tmp_path_factory):
+    return build_managed_binary(tmp_path_factory, 2)
+
+
+@pytest.fixture(scope="module")
+def four_lines_binary(tmp_path_factory):
+    return build_managed_binary(tmp_path_factory, 4)
+
+
+def build_managed_binary(tmp_path_factory, capacity):
     folder = tmp_path_factory.mktemp("managed-account")
     defines = folder / "esphome/core/defines.h"
     defines.parent.mkdir(parents=True)
@@ -36,7 +45,7 @@ struct LockGuard {explicit LockGuard(int&){};};
 struct SipTransport {
  using AccountCommit=bool(*)(void*,const std::string&,const SipAccountConfig*);
  SipRegistration &registration_;int dialog_mutex_=0;
- bool active_call=false,terminal=false;
+ bool active_call=false,terminal=false;int active_line=-1;
  unsigned wakes=0,flow_retirements=0,dns_invalidations=0,notifications=0;
  SipMwi mwi_{};
  REPLACE_SUBSCRIPTIONS
@@ -45,8 +54,8 @@ struct SipTransport {
  std::atomic<bool> running_{true},transport_stopping_{false},main_wake{false};
  void (*registration_wake_callback_)(void*,SipTransport*)=nullptr;void *registration_context_=nullptr;
  REPLACE_PENDING
- std::unique_ptr<ManagedAccountUpdate> managed_update_{new ManagedAccountUpdate};
- bool account_in_use_(int i)const{return i>=0&&(active_call||terminal);}
+ std::array<std::unique_ptr<ManagedAccountUpdate>, MANAGED_ACCOUNT_LIMIT> managed_updates_{};
+ bool account_in_use_(int i)const{return i>=0&&(active_call||terminal||i==active_line);}
  void wake_sip_task_(){++wakes;}
  void retire_registration_flow_(size_t){++flow_retirements;}
  void invalidate_registration_dns_(size_t){++dns_invalidations;}
@@ -55,12 +64,13 @@ struct SipTransport {
  bool remove_account(const std::string&,AccountCommit=nullptr,void*=nullptr,bool=false);
  bool register_account(const std::string&,bool);
  bool queue_managed_account_(const SipAccountConfig&,bool,AccountCommit,void*);
- bool managed_account_needs_main_loop_()const;
+ bool account_slot_available_(const std::string&,bool)const;
+ size_t ready_managed_account_()const;
  void notify_managed_account_main_loop_();
  void pump_managed_account_(uint32_t);
  REPLACE_RESUME
- void step(uint32_t now){clock_ms=now;
-  for(unsigned stage=0;stage<3;++stage){
+ void step(uint32_t now,unsigned limit=3){clock_ms=now;
+  for(unsigned stage=0;stage<limit;++stage){
    std::thread worker([&]{registration_.tick(now);pump_registration_mwi_(now);WORKER_MANAGED_STAGE});worker.join();
    if(!main_wake.exchange(false))break;
    wake_registration_from_main_loop();
@@ -70,7 +80,7 @@ struct SipTransport {
 '''.replace("REPLACE_PENDING", block(header, "struct ManagedAccountUpdate {") + ";").replace(
     "REPLACE_SUBSCRIPTIONS", block(header, "bool registration_subscriptions_retired_(")).replace("void*=", "void * =").replace(
     "REPLACE_RESUME", block(header, "void wake_registration_from_main_loop()")).replace("WORKER_MANAGED_STAGE", worker_stage)
-    for name in ["pump_registration_mwi_", "set_account", "remove_account", "queue_managed_account_", "managed_account_needs_main_loop_", "notify_managed_account_main_loop_", "pump_managed_account_", "register_account"]:
+    for name in ["pump_registration_mwi_", "set_account", "remove_account", "queue_managed_account_", "account_slot_available_", "ready_managed_account_", "notify_managed_account_main_loop_", "pump_managed_account_", "register_account"]:
         marker = next(line for line in adapter.splitlines() if "SipTransport::" + name + "(" in line)
         code += block(adapter, marker) + "\n"
     code += r'''
@@ -82,6 +92,7 @@ bool persist(void*context,const std::string&id,const SipAccountConfig*config){
 }
 bool quiet(Peer &peer){char c;return recv(peer.peer,&c,1,MSG_DONTWAIT)<0&&(errno==EAGAIN||errno==EWOULDBLOCK);}
 #include "managed_subscription_handover.h"
+#include "managed_multiple_lines.h"
 int main(int argc,char**argv){
  assert(argc==3);const std::string scenario=argv[1];Harness h(std::string(argv[2])=="tcp");
  h.hooks.send=[](void*ctx,size_t,std::string_view wire,uint32_t ip,uint16_t port,bool tcp){
@@ -91,6 +102,7 @@ int main(int argc,char**argv){
   return send(peer.esp,wire.data(),wire.size(),0)==ssize_t(wire.size());
  };
  h.manager.set_hooks(h.hooks);auto original=h.config();original.id="ha";
+ if(scenario.rfind("multi-",0)==0){managed_multiple_lines(h,scenario);return 0;}
  if(scenario.rfind("watch-",0)==0) original.username="Waveshare S3 Audio";
  const auto feed=[&](Peer&peer,const std::string&wire,uint32_t now,int index=0){
   assert(h.manager.handle_response(peer.answer(wire),INADDR_LOOPBACK,peer.port,peer.tcp,index,now));
@@ -140,13 +152,13 @@ int main(int argc,char**argv){
   if(scenario=="contact-retirement-replace")assert(transport.set_account(replacement,persist,&saved));
   else assert(transport.remove_account("ha",persist,&saved));
   transport.step(5);
-  assert(saved.count==0&&transport.managed_update_->active);
+  assert(saved.count==0&&transport.managed_updates_[0]);
   assert(h.manager.account(0).config_revision==revision&&h.manager.account(0).retiring_contact==retained);
   assert(!h.manager.account(0).desired&&quiet(h.second));
   const auto retry=h.first.receive();assert(field(retry,"Expires")=="0");
   assert(field(retry,"Contact")==field(retirement,"Contact"));
   feed(h.first,response(retry,200),6);transport.step(7);
-  assert(saved.count==1&&!transport.managed_update_->active);
+  assert(saved.count==1&&!transport.managed_updates_[0]);
   if(scenario=="contact-retirement-remove"){
    assert(saved.removed&&h.manager.find("ha")<0&&quiet(h.second));return 0;
   }
@@ -159,7 +171,7 @@ int main(int argc,char**argv){
  if(scenario=="noop"){
   transport.active_call=true;
   assert(transport.set_account(original,persist,&saved));transport.step(2);
-  assert(!transport.managed_update_->active&&saved.count==1&&transport.flow_retirements==0);
+  assert(!transport.managed_updates_[0]&&saved.count==1&&transport.flow_retirements==0);
   assert(h.manager.account(0).config_revision==revision&&h.manager.is_registered("ha"));
   assert(quiet(h.first)&&transport.active_call);return 0;
  }
@@ -188,11 +200,11 @@ int main(int argc,char**argv){
  }
  if(scenario=="remove"){
   assert(saved.count==1&&saved.removed&&h.manager.find("ha")<0);
-  assert(!transport.managed_update_->active&&quiet(h.second));return 0;
+  assert(!transport.managed_updates_[0]&&quiet(h.second));return 0;
  }
  if(failed_write){
   assert(saved.count==0&&h.manager.account(0).config_revision==revision&&quiet(h.second));
-  assert(!transport.managed_update_->active&&h.manager.account(0).config.username==original.username);
+  assert(!transport.managed_updates_[0]&&h.manager.account(0).config.username==original.username);
   if(scenario!="persist-fail"){
    assert(!h.manager.account(0).desired&&quiet(h.first));
    transport.step(1000);assert(quiet(h.first)&&quiet(h.second));return 0;
@@ -219,7 +231,7 @@ int main(int argc,char**argv){
  assert(h.manager.account(0).request==current_request&&quiet(h.first)&&quiet(h.second));
  assert(h.manager.account(0).pending&&h.manager.account(0).config.username=="latest-name");
  feed(h.second,h.success(request),now+1);assert(h.manager.is_registered("ha"));
- assert(!transport.managed_update_->active);
+ assert(!transport.managed_updates_[0]);
 }
 '''
     source = folder / "managed.cpp"
@@ -227,7 +239,7 @@ int main(int argc,char**argv){
     binary = folder / "managed"
     result = subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-g",
         "-fsanitize=address,undefined", "-fno-pie", "-no-pie", "-pthread", "-DUSE_ESPHOME_VOIP_REGISTRATION", "-DUSE_VOIP_HA_AUTO_REGISTER", "-DUSE_ESPHOME_VOIP_MWI",
-        "-DUSE_ESPHOME_VOIP_BLF", "-DUSE_ESPHOME_VOIP_PRESENCE", "-I", str(ROOT / "tests/fixtures"),
+        "-DUSE_ESPHOME_VOIP_BLF", "-DUSE_ESPHOME_VOIP_PRESENCE", f"-DVOIP_REGISTRATION_CAPACITY={capacity}", "-I", str(ROOT / "tests/fixtures"),
         "-I", str(folder), "-I", str(SOURCE), str(source), str(SOURCE / "sip_registration.cpp"),
         str(SOURCE / "sip_mwi.cpp"), str(SOURCE / "sip_blf.cpp"),
         "-lcrypto", "-o", str(binary)], capture_output=True, text=True)
@@ -250,4 +262,17 @@ def test_managed_updates_are_idempotent_or_retire_one_old_generation(managed_bin
 def test_managed_changes_wait_for_contact_retirement_before_persisting(managed_binary, operation):
     result = subprocess.run([managed_binary, "contact-retirement-" + operation, "udp"],
                             capture_output=True, text=True, timeout=8)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("transport", ["udp", "tcp"])
+@pytest.mark.parametrize("scenario", ["multi-remove", "multi-reassign", "multi-disabled"])
+def test_managed_lines_have_independent_registrations(managed_binary, transport, scenario):
+    result = subprocess.run([managed_binary, scenario, transport], capture_output=True, text=True, timeout=8)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("transport", ["udp", "tcp"])
+def test_four_managed_lines_can_arrive_in_one_batch(four_lines_binary, transport):
+    result = subprocess.run([four_lines_binary, "multi-four", transport], capture_output=True, text=True, timeout=8)
     assert result.returncode == 0, result.stderr

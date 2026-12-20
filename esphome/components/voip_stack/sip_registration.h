@@ -23,6 +23,21 @@
 #endif
 
 namespace esphome::voip_stack {
+#ifdef USE_VOIP_HA_AUTO_REGISTER
+// These are stable provisioning IDs, independent of registration pool slots.
+// The colon is reserved exclusively for managed lines, never a manual ID.
+inline constexpr size_t MANAGED_ACCOUNT_LIMIT = 4;
+inline constexpr size_t managed_account_index(std::string_view id) {
+  if (id == "ha") return 0;
+  if (id.size() == 4 && id.substr(0, 3) == "ha:" && id[3] >= '2' && id[3] <= '4')
+    return id[3] - '1';
+  return MANAGED_ACCOUNT_LIMIT;
+}
+inline constexpr bool is_managed_account_id(std::string_view id) {
+  return managed_account_index(id) < MANAGED_ACCOUNT_LIMIT;
+}
+#endif
+
 #ifdef USE_ESPHOME_VOIP_STACK_SIGNALING_PSRAM
 using RegistrationMessage = SipSignalingString;
 #else

@@ -136,7 +136,7 @@ class VoipStack : public Component {
 #ifdef USE_ESPHOME_VOIP_REGISTRATION
   void configure_registration(bool accept_direct, const std::string &default_line) {
     this->set_accept_direct_calls(accept_direct);
-    this->default_line_ = default_line;
+    this->configured_line_ = this->default_line_ = default_line;
   }
   void set_registration_keepalive_interval(uint32_t milliseconds) {
     this->registration_keepalive_interval_ms_ = milliseconds;
@@ -157,7 +157,7 @@ class VoipStack : public Component {
   bool unregister_account(const std::string &id);
   bool is_registered(const std::string &id);
   // Copy configured lines into the first N entries and return N.
-  size_t get_account_summaries(SipAccountSummaries &out) const;
+  size_t get_account_summaries(SipAccountSummaries &out, SipAccountRegistrars *registrars = nullptr) const;
   bool get_account_snapshot(const std::string &id, SipAccountSnapshot *out);
   template<typename F> void add_on_account_changed_callback(F &&callback) {
     this->account_changed_callbacks_.add(std::forward<F>(callback));
@@ -171,6 +171,7 @@ class VoipStack : public Component {
   template<typename F> void add_on_message_waiting_callback(F &&callback) { this->message_waiting_callbacks_.add(std::forward<F>(callback)); }
 #endif
   bool select_line(const std::string &id);
+  bool set_preferred_line(const std::string &id);
   Trigger<std::string, std::string, int> *get_registration_state_trigger() { return &this->registration_state_trigger_; }
 #endif
   // AFTER_CONNECTION: bind sockets and publish initial state only after
@@ -1271,7 +1272,12 @@ class VoipStack : public Component {
   nvs_handle_t registration_nvs_handle_{0};
   bool force_direct_call_{false};
   uint32_t registration_keepalive_interval_ms_{15000};
-  std::string default_line_{"direct"}, pending_line_;
+  std::string configured_line_{"direct"}, default_line_{"direct"}, pending_line_;
+  void set_outgoing_line_(const std::string &id);
+  void reconcile_outgoing_line_(const std::string &id);
+#if defined(USE_VOIP_HA_AUTO_REGISTER) && defined(USE_ESPHOME_VOIP_DIRECTORY)
+  bool use_managed_directory_line_(const ContactEntry &entry, std::string_view account) const;
+#endif
   LazyCallbackManager<void(const std::string &)> account_changed_callbacks_{};
   void publish_account_changed_(const std::string &id);
   Trigger<std::string, std::string, int> registration_state_trigger_;

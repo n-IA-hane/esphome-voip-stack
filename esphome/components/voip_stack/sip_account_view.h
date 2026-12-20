@@ -19,8 +19,12 @@ struct SipAccountSummary {
   bool registered{false};
   RegistrationState state{RegistrationState::DISABLED};
   uint16_t status_code{0};
+  bool selected{false};
 };
 using SipAccountSummaries = std::array<SipAccountSummary, SipRegistration::CAPACITY>;
+// Only a native inventory request needs the registrar names. Keep display
+// rows fixed-size and never copy account credentials into an API snapshot.
+using SipAccountRegistrars = std::array<std::string, SipRegistration::CAPACITY>;
 
 // Cold-path copy only. Consumers own these strings and must not retain a
 // pointer into the SIP account pool, which can be replaced or removed.

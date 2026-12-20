@@ -8,7 +8,7 @@ from test_refer_dialog_runtime import ROOT, SOURCE, block
 from test_sip_registration_transport import registration_transport_source
 
 
-def app_source():
+def app_source(managed=False):
     # Reuse the existing application boundary fixture, retaining its real Phonebook.
     original = correlated_fixture_source()
     app = block(original, 'class VoipStack {') + ';'
@@ -26,6 +26,8 @@ def app_source():
   void end_call_(CallEndReason why,const std::string&){++terminations;termination_reason=why;terminated_identity=identity;call_state_=CallState::IDLE;identity={};}
   bool is_registered(const std::string&id){return transport_->is_registered(id);}
   bool select_line(const std::string&);
+  void set_outgoing_line_(const std::string&);
+  void publish_account_changed_(const std::string&){}
   bool resolve_selected_dial_target_(){return false;}
   void start_call_on_line_(const std::string&,const std::string&);
 ''')
@@ -52,17 +54,37 @@ def app_source():
                    'void VoipStack::stop()']:
         methods += '\n' + block(fsm,marker)
     for marker in ['bool VoipStack::select_line(',
+                   'void VoipStack::set_outgoing_line_(',
                    'void VoipStack::start_call_on_line_(']:
         methods += '\n' + block(registration,marker)
+    if managed:
+        header = (SOURCE / 'voip_stack.h').read_text()
+        app = app.replace('bool resolve_selected_dial_target_(){return false;}', '''
+  bool resolve_selected_dial_target_();
+  std::string ha_display_name_="Primary user";
+  struct Provider { const void *owner=nullptr; std::string account_id; };
+  std::array<Provider,4> directory_providers_{};
+  bool use_managed_directory_line_(const ContactEntry&,std::string_view)const;
+  std::string_view get_contact_account_view(const ContactEntry&)const;
+  bool call_contact(const std::string&,std::string_view);
+''' + block(header, 'const std::string &get_caller_display_name()'))
+        for marker in ['bool VoipStack::use_managed_directory_line_(',
+                       'bool VoipStack::resolve_selected_dial_target_(',
+                       'std::string_view VoipStack::get_contact_account_view(',
+                       'bool VoipStack::call_contact(']:
+            methods += '\n' + block(settings, marker)
     _parser=(SOURCE/'sip_message.cpp').read_text()
     # URI helpers are defined in the existing wire fixture where available.
     return app + '\n' + methods
 
 
-def build(folder):
+def build(folder, managed=False):
     write_consumer_includes(folder)
     (folder/'esphome/core/defines.h').write_text('')
     code=registration_transport_source(full_invite=True)
+    if managed:
+        code += '\n' + block((SOURCE / 'sip_registration_transport.cpp').read_text(),
+                            'bool SipTransport::queue_managed_account_(')
     code=code.replace('std::string make_token(const char *prefix){return std::string(prefix)+"new";}',
                       'std::string make_token(const char *prefix){static unsigned token=0;return std::string(prefix)+std::to_string(++token);}')
     fixture=(ROOT/'tests/fixtures/registration_transport.cpp').read_text()
@@ -97,7 +119,7 @@ struct AppTransport: SipTransport {
  bool prepare_media_path(){return true;}bool commit_media_path(){return true;}void abort_media_path(){}
 };
 struct Trigger{unsigned calls=0;template<class...T>void trigger(T...){++calls;}};
-'''+app_source()+r'''
+'''+app_source(managed)+r'''
 void bind_line(SipTransport&s,Peer&peer,size_t slot,const std::string&id,const std::string&user){
  if(peer.tcp)s.registration_flows_[slot].socket=peer.esp;
  SipAccountConfig c;c.id=id;c.registrar="127.0.0.1";c.domain="pbx.example";
@@ -112,6 +134,46 @@ int main(int argc,char**argv){
  VoipStack app;auto&s=*app.transport_;Peer qa(tcp),ha(tcp);
  bind_account(s,qa,"7101"); // actual REGISTER qa/7101 initializes the existing hooks/owner.
  bind_line(s,ha,1,"ha","home-user");
+#ifdef USE_VOIP_HA_AUTO_REGISTER
+ if(scenario.rfind("managed-",0)==0){
+  const bool foreign=scenario=="managed-foreign",manual=scenario=="managed-manual";
+  const bool explicit_line=scenario=="managed-explicit";
+  bind_line(s,foreign?qa:ha,2,"ha:2","Second line");
+  const auto contact=s.registration_.account(2).contact;
+  assert(contact.find("sip:esphome-ha%3A2@")==0);
+  const auto incoming_user=sip_user_from_header(contact);
+  assert(incoming_user=="esphome-ha:2"&&s.registration_.match_incoming(incoming_user,INADDR_LOOPBACK,false,-1)==2);
+  app.phonebook_.clear();
+  int provider;
+  ContactEntry entry;entry.name="Welcome";entry.id="welcome";entry.route="sip:102@pbx.example";
+  entry.account_id=manual?"qa":"ha";
+  assert(app.phonebook_.replace_directory(&provider,&entry,1)==DirectoryCommitResult::APPLIED);
+  app.selected_dial_target_="welcome";
+  assert(app.select_line("ha:2"));
+  if(!manual&&!foreign)assert(app.selected_dial_target_resolved_&&app.get_current_destination()=="Welcome");
+  if(explicit_line)app.start_call_on_line("102","ha",false,false);
+  else assert(app.call_contact("welcome",manual?"qa":"ha"));
+  assert(!app.call_contact("welcome","ha"));
+  const int expected=manual?0:(foreign||explicit_line?1:2);
+  assert(s.active_account_==expected&&app.default_line_=="ha:2");
+  assert(app.select_line("ha")&&s.active_account_==expected);
+  auto &peer=manual?qa:ha;
+  const auto invite=pick(peer.drain(),"INVITE");
+  assert(invite.rfind("INVITE sip:102@pbx.example ",0)==0);
+  const auto from=header_value(invite,"From");
+  if(expected==2){
+   assert(from.find("\"Second line\" <sip:Second%20line@pbx.example>")!=std::string::npos);
+   assert(header_value(invite,"Contact").find("esphome-ha%3A2@")!=std::string::npos);
+   assert(app.identity.caller_name=="Second line"&&app.identity.caller_route=="Second line");
+  }else if(expected==1)assert(from.find("\"Primary user\" <sip:home-user@pbx.example>")!=std::string::npos);
+  else assert(from.find("7101@pbx.example")!=std::string::npos);
+  peer.send_to(s,response(invite,200));assert(!pick(peer.drain(),"ACK").empty());
+  assert(s.send_bye_unlocked_(s.call_id_));const auto bye=pick(peer.drain(),"BYE");
+  peer.send_to(s,response(bye,200));assert(s.call_id_.empty()&&s.active_account_==-1);
+  assert(s.registration_.is_registered("ha")&&s.registration_.is_registered("ha:2"));
+  for(auto&flow:s.registration_flows_)s.close_tcp_flow_(flow);close(s.sip_socket_);return 0;
+ }
+#endif
  if(scenario=="initial-user"||scenario=="initial-uri"||scenario=="public-uri"){
   app.phonebook_.clear();app.default_line_="qa";
   const std::string target=scenario=="initial-user"?"7102":"sip:7102@foreign.example:5080;transport=udp";
@@ -162,7 +224,9 @@ int main(int argc,char**argv){
     cpp=folder/'deferred.cpp'
     cpp.write_text(code)
     binary=folder/'deferred'
-    built=subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-g','-fsanitize=address,undefined','-fno-pie','-no-pie',
+    flags = ['-DUSE_VOIP_HA_AUTO_REGISTER', '-DVOIP_REGISTRATION_CAPACITY=3', '-DUSE_ESPHOME_VOIP_DIRECTORY',
+             '-DUSE_ESPHOME_VOIP_CONTACT_METADATA'] if managed else []
+    built=subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-g','-fsanitize=address,undefined','-fno-pie','-no-pie', *flags,
         '-DUSE_ESPHOME_VOIP_REGISTRATION','-I',str(folder),'-I',str(ROOT),'-I',str(SOURCE),str(cpp),
         str(SOURCE/'sip_registration.cpp'),'-lcrypto','-o',str(binary)],capture_output=True,text=True)
     (folder/'compile.stderr').write_text(built.stderr)
@@ -173,6 +237,17 @@ int main(int argc,char**argv){
 @pytest.fixture(scope='module')
 def deferred_binary(tmp_path_factory):
     return build(tmp_path_factory.mktemp('deferred-account'))
+
+
+@pytest.fixture(scope='module')
+def managed_directory_binary(tmp_path_factory):
+    return build(tmp_path_factory.mktemp('managed-directory'), managed=True)
+
+
+@pytest.mark.parametrize("scenario", ["managed-directory", "managed-explicit", "managed-manual", "managed-foreign"])
+def test_directory_uses_selected_managed_identity_on_same_pbx(managed_directory_binary, scenario):
+    run = subprocess.run([managed_directory_binary, scenario, "200", "udp"], capture_output=True, text=True, timeout=10)
+    assert run.returncode == 0, run.stdout + run.stderr
 
 
 @pytest.mark.parametrize('transport',['udp','tcp'])

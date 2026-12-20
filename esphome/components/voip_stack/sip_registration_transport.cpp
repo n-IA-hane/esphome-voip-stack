@@ -69,10 +69,6 @@ void registration_dns_start(void* arg) {
 }  // namespace
 
 void SipTransport::initialize_registration() {
-#ifdef USE_VOIP_HA_AUTO_REGISTER
-  if (this->managed_update_ == nullptr)
-    this->managed_update_.reset(new (std::nothrow) ManagedAccountUpdate());
-#endif
   if (dns_mutex == nullptr) dns_mutex = xSemaphoreCreateMutexStatic(&dns_mutex_storage);
   xSemaphoreTake(dns_mutex, portMAX_DELAY);
   for (auto& ctx : dns_contexts) {
@@ -442,10 +438,10 @@ bool SipTransport::set_account(const SipAccountConfig& config, AccountCommit com
   const int i = this->registration_.find(config.id);
   if (!config.valid()) return false;
 #ifdef USE_VOIP_HA_AUTO_REGISTER
-  if (config.id == "ha") {
+  if (is_managed_account_id(config.id)) {
     if (i >= 0 && this->registration_.account(i).config.same_settings(config) &&
         this->registration_.account(i).desired == config.enabled &&
-        !(this->managed_update_ != nullptr && this->managed_update_->active))
+        !this->managed_updates_[managed_account_index(config.id)])
       return commit == nullptr || commit(context, config.id, &config);
     return this->queue_managed_account_(config, false, commit, context);
   }
@@ -462,13 +458,13 @@ bool SipTransport::set_account(const SipAccountConfig& config, AccountCommit com
     // authentication rejection no longer enters.
   }
   if (i < 0) {
+#ifdef USE_VOIP_HA_AUTO_REGISTER
+    if (!this->account_slot_available_(config.id, false)) return false;
+#else
     size_t occupied = 0;
     for (size_t j = 0; j < SipRegistration::CAPACITY; ++j)
       if (this->registration_.account(j).occupied) ++occupied;
     if (occupied == SipRegistration::CAPACITY) return false;
-#ifdef USE_VOIP_HA_AUTO_REGISTER
-    // Runtime API updates cannot consume the managed account's reserved slot.
-    if (this->registration_.find("ha") < 0 && occupied + 1 >= SipRegistration::CAPACITY) return false;
 #endif
   }
   if (commit != nullptr && !commit(context, config.id, &config)) return false;
@@ -488,7 +484,7 @@ bool SipTransport::remove_account(const std::string& id, AccountCommit commit, v
   LockGuard lock(this->dialog_mutex_);
   const int i = this->registration_.find(id);
 #ifdef USE_VOIP_HA_AUTO_REGISTER
-  if (id == "ha" && (i >= 0 || (this->managed_update_ != nullptr && this->managed_update_->active))) {
+  if (is_managed_account_id(id) && (i >= 0 || this->managed_updates_[managed_account_index(id)])) {
     SipAccountConfig removal; removal.id = id;
     return this->queue_managed_account_(removal, true, commit, context);
   }
@@ -511,11 +507,33 @@ bool SipTransport::remove_account(const std::string& id, AccountCommit commit, v
   return result;
 }
 #ifdef USE_VOIP_HA_AUTO_REGISTER
+bool SipTransport::account_slot_available_(const std::string &id, bool after_removals) const {
+  // Reserve the primary HA slot even before its first configuration arrives.
+  // Count each other identity exactly once, including queued creations.
+  size_t reserved = id == "ha" ? 0 : 1;
+  for (size_t i = 0; i < SipRegistration::CAPACITY; ++i) {
+    const auto &account = this->registration_.account(i);
+    if (!account.occupied || account.config.id == "ha" || account.config.id == id) continue;
+    const size_t key = managed_account_index(account.config.id);
+    if (after_removals && key < MANAGED_ACCOUNT_LIMIT && this->managed_updates_[key] &&
+        this->managed_updates_[key]->removing) continue;
+    ++reserved;
+  }
+  for (const auto &other : this->managed_updates_)
+    if (other && !other->removing && other->config.id != id && other->config.id != "ha" &&
+        this->registration_.find(other->config.id) < 0) ++reserved;
+  return reserved < SipRegistration::CAPACITY;
+}
+
 bool SipTransport::queue_managed_account_(const SipAccountConfig &config, bool removing,
                                          AccountCommit commit, void *context) {
-  if (this->managed_update_ == nullptr || config.id != "ha" || (!removing && !config.valid())) return false;
-  auto &update = *this->managed_update_;
-  if (!update.active) update.retiring = false;
+  const size_t key = managed_account_index(config.id);
+  if (key >= MANAGED_ACCOUNT_LIMIT || !this->registration_.initialized()) return false;
+  auto &slot = this->managed_updates_[key];
+  if (!removing && !this->account_slot_available_(config.id, true)) return false;
+  if (!slot) slot.reset(new (std::nothrow) ManagedAccountUpdate());
+  if (!slot) return false;
+  auto &update = *slot;
   update.config = config;
   // Only the authenticated private HA provisioning owner reaches this path.
   // Its bound registrar peer may request paging without changing global AA.
@@ -523,45 +541,59 @@ bool SipTransport::queue_managed_account_(const SipAccountConfig &config, bool r
   update.commit = commit;
   update.context = context;
   update.removing = removing;
-  update.active = true;
+  update.desired = !removing && config.enabled;
   this->wake_sip_task_();
   return true;
 }
 
-bool SipTransport::managed_account_needs_main_loop_() const {
-  if (this->managed_update_ == nullptr || !this->managed_update_->active) return false;
-  const auto &update = *this->managed_update_;
-  const int index = this->registration_.find(update.config.id);
-  if (this->account_in_use_(index)) return false;
-  if (!update.retiring || index < 0) return true;
-  const auto &old = this->registration_.account(index);
-  if (old.config_revision != update.retiring_revision || old.desired) return true;
-  if (old.pending || old.scheduled || old.resolving) return false;
+size_t SipTransport::ready_managed_account_() const {
+  for (size_t key = 0; key < this->managed_updates_.size(); ++key) {
+    const auto &update = this->managed_updates_[key];
+    if (!update) continue;
+    const int index = this->registration_.find(update->config.id);
+    if (this->account_in_use_(index)) continue;
+    if (index < 0 && !update->removing &&
+        !this->account_slot_available_(update->config.id, false) &&
+        this->account_slot_available_(update->config.id, true)) continue;
+    if (!update->retiring || index < 0) return key;
+    const auto &old = this->registration_.account(index);
+    if (old.config_revision != update->retiring_revision || old.desired) return key;
+    if (old.pending || old.scheduled || old.resolving) continue;
 #if defined(USE_ESPHOME_VOIP_MWI) || defined(USE_ESPHOME_VOIP_BLF)
-  if (!this->mwi_.account_retired(index, true)) return false;
+    if (!this->mwi_.account_retired(index, true)) continue;
 #endif
-  return true;
+    return key;
+  }
+  return MANAGED_ACCOUNT_LIMIT;
 }
 
 void SipTransport::notify_managed_account_main_loop_() {
   // Coalesce onto the same application-context handoff already used by DNS.
   // Waiting calls and REGISTER transactions do not cause application wakeups.
-  if (this->registration_wake_callback_ != nullptr && this->managed_account_needs_main_loop_())
+  if (this->registration_wake_callback_ != nullptr && this->ready_managed_account_() < MANAGED_ACCOUNT_LIMIT)
     this->registration_wake_callback_(this->registration_context_, this);
 }
 
 void SipTransport::pump_managed_account_(uint32_t now) {
-  if (this->managed_update_ == nullptr || !this->managed_update_->active) return;
-  auto &update = *this->managed_update_;
+  const size_t key = this->ready_managed_account_();
+  if (key >= MANAGED_ACCOUNT_LIMIT) return;
+  auto &slot = this->managed_updates_[key];
+  auto &update = *slot;
   const int index = this->registration_.find(update.config.id);
-  if (this->account_in_use_(index)) return;
+  // An earlier removal can fail at its persistence boundary. Never commit
+  // a replacement to flash without a slot for its live registration.
+  if (index < 0 && !update.removing && !this->account_slot_available_(update.config.id, false)) {
+    ESP_LOGE("voip_stack.registration", "Managed account has no free registration slot");
+    slot.reset();
+    return;
+  }
   if (index >= 0) {
     auto &old = this->registration_.account(index);
     if (!update.retiring) {
-      if (!update.removing && old.config.same_settings(update.config) && old.desired == update.config.enabled) {
+      if (!update.removing && old.config.same_settings(update.config) && old.desired == update.desired) {
         if (update.commit != nullptr && !update.commit(update.context, update.config.id, &update.config))
           ESP_LOGE("voip_stack.registration", "Managed account persistence failed");
-        update.active = false;
+        slot.reset();
         return;
       }
       if (old.bound || old.pending || !old.retiring_contact.empty()) {
@@ -596,8 +628,7 @@ void SipTransport::pump_managed_account_(uint32_t now) {
     ESP_LOGE("voip_stack.registration", "Managed account persistence failed; current configuration retained");
     if (index >= 0 && update.retiring && update.restore_registration)
       this->registration_.request_registration(update.config.id, true, now);
-    update.active = false;
-    update.retiring = false;
+    slot.reset();
     return;
   }
   if (index >= 0) {
@@ -611,10 +642,12 @@ void SipTransport::pump_managed_account_(uint32_t now) {
     this->retire_registration_flow_(index);
   }
   const std::string id = update.config.id;
+  // A register/unregister command received while queued changes only the
+  // live intent. The persisted enabled flag remains the provisioned one.
+  update.config.enabled = update.desired;
   const bool applied = update.removing ? (index < 0 || this->registration_.remove_account(id)) :
                                        this->registration_.set_account(update.config, now);
-  update.active = false;
-  update.retiring = false;
+  slot.reset();
   if (!applied) {
     ESP_LOGE("voip_stack.registration", "Managed account could not acquire a registration slot");
     return;
@@ -628,16 +661,21 @@ void SipTransport::pump_managed_account_(uint32_t now) {
 bool SipTransport::register_account(const std::string& id, bool enabled) {
   LockGuard lock(this->dialog_mutex_);
   const int i = this->registration_.find(id);
-  if (i < 0) return false;
 #ifdef USE_VOIP_HA_AUTO_REGISTER
-  auto *update = this->managed_update_.get();
-  if (update != nullptr && update->active && update->retiring && update->config.id == id &&
-      update->retiring_revision == this->registration_.account(i).config_revision) {
-    // Preserve the latest explicit intent if saving the replacement fails.
-    update->restore_registration = enabled;
-    return true;
+  const size_t key = managed_account_index(id);
+  if (key < MANAGED_ACCOUNT_LIMIT && this->managed_updates_[key]) {
+    auto &update = *this->managed_updates_[key];
+    if (!update.removing) update.desired = enabled;
+    if (i < 0) return !update.removing;
+    if (update.retiring && update.retiring_revision == this->registration_.account(i).config_revision) {
+      // Preserve the latest explicit intent if saving the replacement fails.
+      update.restore_registration = enabled;
+      return true;
+    }
+    if (enabled) return !update.removing;
   }
 #endif
+  if (i < 0) return false;
   const bool result = this->registration_.request_registration(id, enabled, millis());
 #if defined(USE_ESPHOME_VOIP_MWI) || defined(USE_ESPHOME_VOIP_BLF)
   this->mwi_.update_registered_account(i, this->registration_.account(i), millis());
@@ -645,7 +683,7 @@ bool SipTransport::register_account(const std::string& id, bool enabled) {
   this->wake_sip_task_();
   return result;
 }
-size_t SipTransport::get_account_summaries(SipAccountSummaries &out) const {
+size_t SipTransport::get_account_summaries(SipAccountSummaries &out, SipAccountRegistrars *registrars) const {
   out.fill({});
   LockGuard lock(this->dialog_mutex_);
   if (!this->registration_.initialized()) return 0;
@@ -653,6 +691,7 @@ size_t SipTransport::get_account_summaries(SipAccountSummaries &out) const {
   for (size_t i = 0; i < SipRegistration::CAPACITY; ++i) {
     const auto &account = this->registration_.account(i);
     if (!account.occupied) continue;
+    if (registrars != nullptr) (*registrars)[count] = account.config.registrar;
     auto &line = out[count++];
     account.config.id.copy(line.account_id, sizeof(line.account_id) - 1);
     account.config.username.copy(line.username, sizeof(line.username) - 1);
