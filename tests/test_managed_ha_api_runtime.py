@@ -81,13 +81,15 @@ int main(int argc,char**argv){
  auto&service=adapter.services.at("set_account");
  const std::vector<std::string>expected{"account_id","registrar","port","domain","username","password","auth_username","proxy","proxy_port","transport","expires","persist"};
  assert(service.args==expected);
- const std::string id=scenario=="manual-auto"?"qa":scenario=="extra"?"ha:2":"ha";
+ const std::string id=scenario=="manual-auto"?"qa":scenario=="extra"?"ha:2":
+                      scenario=="extra-3"?"ha:3":scenario=="extra-4"?"ha:4":
+                      scenario=="out-of-range"?"ha:5":"ha";
  std::vector<Value>payload{std::string(id),std::string("192.0.2.10"),int32_t(5060),std::string("192.0.2.10"),
   std::string("controlled-user"),std::string("controlled-private-value"),std::string("controlled-user"),std::string(""),
   int32_t(5060),std::string(scenario=="explicit"?"udp":"auto"),int32_t(3600),true};
  service.invoke(payload);
- if(scenario=="manual-auto"){assert(parent.writes==0);return 0;}
- if(scenario=="auto"||scenario=="extra"){
+ if(scenario=="manual-auto"||scenario=="out-of-range"){assert(parent.writes==0);return 0;}
+ if(scenario=="auto"||scenario=="extra"||scenario=="extra-3"||scenario=="extra-4"){
 #ifdef USE_VOIP_HA_AUTO_REGISTER
   assert(parent.writes==1);
   assert(parent.account.tcp==tcp);
@@ -125,7 +127,7 @@ int main(int argc,char**argv){
 
 @pytest.mark.parametrize("managed", [True, False])
 @pytest.mark.parametrize("transport", ["udp", "tcp"])
-@pytest.mark.parametrize("scenario", ["auto", "extra", "explicit", "manual-auto"])
+@pytest.mark.parametrize("scenario", ["auto", "extra", "extra-3", "extra-4", "explicit", "manual-auto", "out-of-range"])
 def test_inventory_callback_executes_home_account_payload(managed_api_binary, managed, transport, scenario):
     run = subprocess.run([managed_api_binary[managed], transport, scenario], capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr

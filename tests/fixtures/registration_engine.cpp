@@ -554,7 +554,6 @@ int main(int argc, char** argv) {
     c.id = "ha";
     auto other = h.config("ha:2", 1);
     c.registrar = other.registrar = "127.0.0.1";
-    const auto online = h.hooks.local_ip;
     h.hooks.local_ip = [](void *, uint32_t) { return std::string(); };
     h.manager.set_hooks(h.hooks);
     assert(h.manager.set_account(c, 0) && h.manager.set_account(other, 0));
@@ -567,16 +566,23 @@ int main(int argc, char** argv) {
         assert(line.scheduled && !line.pending && !line.bound && line.cseq == 0);
         assert(line.failures == 0 && line.last_status == 0 && line.request.empty());
       }
-      h.hooks.local_ip = [](void *, uint32_t) { return std::string("0.0.0.0"); };
+      h.hooks.local_ip = [](void *, uint32_t) {
+        const in_addr unassigned{htonl(INADDR_ANY)};
+        char address[INET_ADDRSTRLEN];
+        assert(inet_ntop(AF_INET, &unassigned, address, sizeof(address)) != nullptr);
+        return std::string(address);
+      };
       h.manager.set_hooks(h.hooks);
     }
-    h.hooks.local_ip = online;
+    h.hooks.local_ip = [](void *, uint32_t) { return std::string("192.0.2.10"); };
     h.manager.set_hooks(h.hooks);
     h.manager.tick(4600);
     assert(h.manager.account(0).cseq == 0 && h.manager.account(1).cseq == 0);
     h.manager.tick(5000);
     const auto first = h.first.receive(), second = h.second.receive();
     assert(field(first, "CSeq") == "1 REGISTER" && field(second, "CSeq") == "1 REGISTER");
+    assert(field(first, "Contact").find("esphome-ha@192.0.2.10:") != std::string::npos);
+    assert(field(second, "Contact").find("esphome-ha%3A2@192.0.2.10:") != std::string::npos);
     // A real registrar error still starts the normal 30 s backoff. Waiting
     // for the interface did not consume any of this account's retry budget.
     h.feed(h.first, response(first, 503), 5100);

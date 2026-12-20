@@ -1831,13 +1831,34 @@ def test_endpoint_requires_at_least_one_audio_direction() -> None:
     assert 'return "control_only"' not in header
 
 
-def test_entity_platforms_are_gated_by_native_ha_integration() -> None:
+def test_entity_platforms_are_gated_by_native_ha_integration(monkeypatch) -> None:
     init_py = read("__init__.py")
     header = read("voip_stack.h")
     autoload = init_py.split("def AUTO_LOAD", 1)[1].split("\n\n", 1)[0]
     for platform in ("button", "number"):
         assert f'"{platform}"' not in autoload
-    assert "if enabled(config) else []" in autoload
+    assert "if enabled(config):" in autoload
+
+    spec = importlib.util.spec_from_file_location("voip_stack_autoload", VOIP / "__init__.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, module)
+    spec.loader.exec_module(module)
+    standalone = {"ring_buffer"}
+    native = standalone | {"text_sensor", "text", "switch"}
+    inventory = native | {"json"}
+    monkeypatch.setattr(module.CORE, "raw_config", {})
+    assert set(module.AUTO_LOAD({})) == standalone
+    assert set(module.AUTO_LOAD({"registration": {}})) == standalone
+    monkeypatch.setattr(module.CORE, "raw_config", {"api": {}})
+    assert set(module.AUTO_LOAD({})) == native
+    assert set(module.AUTO_LOAD({"ha_integration": {"auto_register": False}})) == native
+    assert set(module.AUTO_LOAD({"ha_integration": False, "registration": {}})) == standalone
+    assert set(module.AUTO_LOAD({"registration": {}})) == inventory
+    assert set(module.AUTO_LOAD({"ha_integration": {"auto_register": True}})) == inventory
+    assert set(module.AUTO_LOAD({"ha_integration": False, "video": {"codec": "h264"}})) == (
+        standalone | {"video_renderer"}
+    )
     for flag, component in (
         ("USE_BUTTON", "button"),
         ("USE_NUMBER", "number"),
@@ -3354,10 +3375,12 @@ def test_long_diagnostic_text_sensors_have_wrapping_separators() -> None:
 
 
 def test_ha_routed_contacts_use_local_esp_signaling_transport() -> None:
-    """The managed HA line inherits this phone's transport when set to auto."""
+    """Only managed HA lines inherit the phone's signaling transport in auto mode."""
     set_account = cpp_method(read("ha_integration.h"), r"set_account")
 
-    assert 'if (transport == "auto" && id == "ha") transport = this->parent_->configured_sip_transport_name();' in set_account
+    assert '#ifdef USE_VOIP_HA_AUTO_REGISTER' in set_account
+    assert 'if (transport == "auto" && is_managed_account_id(id)) transport = this->parent_->configured_sip_transport_name();' in set_account
+    assert '(transport != "udp" && transport != "tcp")' in set_account
     assert 'c.tcp = transport == "tcp";' in set_account
 
 
