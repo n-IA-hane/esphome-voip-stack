@@ -281,6 +281,10 @@ class VideoRtpSession {
 #endif
   StackType_t *sender_task_stack_{nullptr};
   bool sender_task_with_caps_{false};
+  // The receiver can still signal shutdown after the sender has been
+  // joined. Keep the wakeup alive for the session, independent of its task.
+  SemaphoreHandle_t sender_wake_{nullptr};
+  StaticSemaphore_t sender_wake_storage_{};
   SemaphoreHandle_t sender_task_done_{nullptr};
   StaticSemaphore_t sender_task_done_storage_{};
   bool sender_task_done_observed_{false};

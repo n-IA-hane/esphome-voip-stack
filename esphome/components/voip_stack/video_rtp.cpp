@@ -220,6 +220,7 @@ bool h264_level_fits(const std::string &source, const std::string &receiver) {
 VideoRtpSession::VideoRtpSession(bool task_stack_in_psram)
     : task_stack_in_psram_(task_stack_in_psram) {
   this->task_done_ = xSemaphoreCreateBinaryStatic(&this->task_done_storage_);
+  this->sender_wake_ = xSemaphoreCreateBinaryStatic(&this->sender_wake_storage_);
   this->sender_task_done_ =
       xSemaphoreCreateBinaryStatic(&this->sender_task_done_storage_);
 #ifdef USE_ESPHOME_VOIP_STACK_VIDEO_HOSTED_AUDIO_PACING
@@ -812,8 +813,7 @@ bool VideoRtpSession::request_media_direction(bool send_enabled,
 #ifdef USE_ESPHOME_VOIP_STACK_VIDEO_HOSTED_AUDIO_PACING
     if (this->audio_pacing_ != nullptr) xSemaphoreGive(this->audio_pacing_);
 #endif
-    if (this->sender_task_handle_ != nullptr)
-      xTaskNotifyGive(this->sender_task_handle_);
+    xSemaphoreGive(this->sender_wake_);
   }
 
   if (!this->running_.load(std::memory_order_acquire) ||
@@ -861,8 +861,7 @@ void VideoRtpSession::request_stop() {
     xSemaphoreTake(this->audio_pacing_, 0);
   if (this->audio_pacing_ != nullptr) xSemaphoreGive(this->audio_pacing_);
 #endif
-  if (this->sender_task_handle_ != nullptr)
-    xTaskNotifyGive(this->sender_task_handle_);
+  xSemaphoreGive(this->sender_wake_);
   this->terminate_.store(true, std::memory_order_release);
   this->wake_task_();
 }
@@ -1123,8 +1122,7 @@ void VideoRtpSession::queue_access_unit_(
 #ifdef USE_ESPHOME_VOIP_STACK_VIDEO_H264
     {
       this->tx_resync_needed_.store(true, std::memory_order_release);
-      if (this->sender_task_handle_ != nullptr)
-        xTaskNotifyGive(this->sender_task_handle_);
+      xSemaphoreGive(this->sender_wake_);
     }
 #endif
     this->dropped_access_units_.fetch_add(1, std::memory_order_acq_rel);
@@ -1170,8 +1168,7 @@ void VideoRtpSession::queue_access_unit_(
   slot.state.store(1, std::memory_order_release);
   this->tx_write_slot_ =
       static_cast<uint8_t>((this->tx_write_slot_ + 1) % kTxAccessUnitSlots);
-  if (this->sender_task_handle_ != nullptr)
-    xTaskNotifyGive(this->sender_task_handle_);
+  xSemaphoreGive(this->sender_wake_);
 }
 
 bool VideoRtpSession::start_sender_task_() {
@@ -1189,6 +1186,7 @@ bool VideoRtpSession::start_sender_task_() {
 #ifdef USE_ESPHOME_VOIP_STACK_VIDEO_H264
   this->tx_resync_needed_.store(false, std::memory_order_release);
 #endif
+  xSemaphoreTake(this->sender_wake_, 0);
   this->sender_running_.store(true, std::memory_order_release);
   xSemaphoreTake(this->sender_task_done_, 0);
   this->sender_task_done_observed_ = false;
@@ -1235,8 +1233,7 @@ bool VideoRtpSession::reap_sender_task_() {
 bool VideoRtpSession::stop_sender_task_(int64_t stop_deadline_us) {
   const bool was_running =
       this->sender_running_.exchange(false, std::memory_order_acq_rel);
-  if (was_running && this->sender_task_handle_ != nullptr)
-    xTaskNotifyGive(this->sender_task_handle_);
+  if (was_running) xSemaphoreGive(this->sender_wake_);
   const TickType_t remaining = freertos_ticks_until(stop_deadline_us);
   if (!this->reap_sender_task_() && !this->sender_task_done_observed_ &&
       this->sender_task_done_ != nullptr &&
@@ -1259,8 +1256,7 @@ bool VideoRtpSession::stop_sender_task_(int64_t stop_deadline_us) {
 void VideoRtpSession::quiesce_tasks_() {
   this->sender_running_.store(false, std::memory_order_release);
   this->terminate_.store(true, std::memory_order_release);
-  if (this->sender_task_handle_ != nullptr)
-    xTaskNotifyGive(this->sender_task_handle_);
+  xSemaphoreGive(this->sender_wake_);
   this->wake_task_();
 
   if (this->sender_task_handle_ != nullptr &&
@@ -1291,7 +1287,7 @@ void VideoRtpSession::sender_task_trampoline_(void *ctx) {
 
 void VideoRtpSession::sender_task_() {
   while (this->sender_running_.load(std::memory_order_acquire)) {
-    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    xSemaphoreTake(this->sender_wake_, portMAX_DELAY);
     if (!this->sender_running_.load(std::memory_order_acquire)) break;
     while (this->sender_running_.load(std::memory_order_acquire)) {
       auto &slot = this->tx_access_units_[this->tx_read_slot_];
@@ -1546,7 +1542,7 @@ bool VideoRtpSession::send_rtp_packet_(uint8_t *packet, size_t size,
 #endif
       if (attempt + 1 >= 2) break;
       // Wait for writability only while an active access unit still has
-      // realtime value. Idle calls stay blocked on the sender notification.
+      // realtime value. Idle calls stay blocked on the sender semaphore.
       fd_set writefds;
       FD_ZERO(&writefds);
       FD_SET(this->rtp_socket_, &writefds);
@@ -1753,8 +1749,7 @@ void VideoRtpSession::task_() {
     this->send_enabled_.store(false, std::memory_order_release);
     this->receive_enabled_.store(false, std::memory_order_release);
     this->sender_running_.store(false, std::memory_order_release);
-    if (this->sender_task_handle_ != nullptr)
-      xTaskNotifyGive(this->sender_task_handle_);
+    xSemaphoreGive(this->sender_wake_);
     if (this->rtcp_bye_requested_.exchange(false,
                                            std::memory_order_acq_rel)) {
       this->send_rtcp_bye_();

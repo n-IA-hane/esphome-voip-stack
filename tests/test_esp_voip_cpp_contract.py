@@ -396,7 +396,9 @@ def test_video_media_tasks_are_event_driven_and_bounded() -> None:
     assert "queue_access_unit_(access_unit);" in video_rtp
     assert "source_callback_" in video_rtp
     assert "send_access_unit_(access_unit);" in video_rtp
-    assert "ulTaskNotifyTake(pdTRUE, portMAX_DELAY);" in video_rtp
+    assert "xSemaphoreTake(this->sender_wake_, portMAX_DELAY);" in video_rtp
+    assert "xSemaphoreGive(this->sender_wake_);" in video_rtp
+    assert "xTaskNotifyGive(this->sender_task_handle_)" not in video_rtp
     assert "select(maxfd + 1" in video_rtp
     assert "kMaxReceiveBatchPackets" in header
     assert "pdMS_TO_TICKS(100)" not in video_rtp
