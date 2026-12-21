@@ -20,11 +20,11 @@ interfaces; it does not replace ESPHome's audio, mixer, resampler, media player,
 Voice Assistant, Micro Wake Word or OTA components.
 
 [Releases](https://github.com/n-IA-hane/esphome-voip-stack/releases)
-| [Stable release 2026.12.1](CHANGELOG.md#2026121)
+| [Stable release 2026.12.2](CHANGELOG.md#2026122)
 | [Changelog](CHANGELOG.md)
 | [Upgrade steps](#codec-schema-migration)
 
-VoIP Stack 2026.12.1 requires ESPHome **2026.12.0 or newer** and ESP-IDF. The Audio Stack
+VoIP Stack 2026.12.2 requires ESPHome **2026.12.0 or newer** and ESP-IDF. The Audio Stack
 AEC example below also requires a supported S3/P4 and PSRAM.
 Choose microphone, amplifier, codec and display pins for your actual board.
 

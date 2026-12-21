@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 2026.12.2
+
+- Register [multiple SIP accounts on the same handset](README.md#two-accounts-on-one-phone).
+  Choose the default outgoing line and check the registration of each account.
+  The default is two accounts, with room for up to four when configured.
+- Preserve the sender wakeup until both video RTP workers have stopped.
+- Update the caller picture after a transfer and keep it available while the
+  same person is on the call.
 
 - Set `caller_images: true` on a display phone to receive a caller's
   picture link with the incoming SIP call, even without LDAP. The display
