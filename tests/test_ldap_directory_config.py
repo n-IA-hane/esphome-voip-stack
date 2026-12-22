@@ -79,8 +79,8 @@ def test_shared_account_requires_the_actual_registration_owner(tmp_path):
     assert "LDAP account_id requires" in result.stdout + result.stderr
 
 
-@pytest.mark.parametrize("enabled", [False, True])
-def test_managed_directory_uses_real_managed_registration_and_optional_tls(tmp_path, enabled):
+@pytest.mark.parametrize(("enabled", "browse"), [(False, False), (True, False), (True, True)])
+def test_managed_directory_uses_real_managed_registration_and_optional_tls(tmp_path, enabled, browse):
     from test_sip_registration_config import ACCOUNT
     text = (ROOT / "tests/minimal_no_text.yaml").read_text()
     text = text.replace("../esphome/components", str(ROOT / "esphome/components"))
@@ -95,6 +95,8 @@ ldap_directory:
   managed_by_ha: true
   tls_support: true
 """
+    if browse:
+        text += "  browse: auto\n  on_browse_change:\n    - lambda: return;\n"
     path = tmp_path / "managed.yaml"
     path.write_text(text)
     result = subprocess.run([sys.executable, "-m", "esphome", "compile", str(path), "--only-generate"],
@@ -109,6 +111,9 @@ ldap_directory:
     for flag in ["USE_VOIP_HA_AUTO_REGISTER", "USE_ESPHOME_VOIP_REGISTRATION", "USE_ESPHOME_VOIP_DIRECTORY",
                  "USE_ESPHOME_VOIP_CONTACT_METADATA", "USE_LDAP_DIRECTORY_API", "USE_PHONE_CLIENT_TLS"]:
         assert flag in defines
+    assert ("USE_LDAP_DIRECTORY_BROWSE" in defines) is browse
+    assert ("get_browse_change_trigger" in main) is browse
+    assert ('set_browse_enabled(true)' in main) is browse
     assert 'configure_registration(false, "ha")' in main
     assert 'set_managed_by_ha(true)' in main and 'set_account_id("ha")' in main
     assert 'set_registration_accounts(phone_registration_accounts, 1)' in main
@@ -152,3 +157,15 @@ ldap_directory:
     for flag in ("USE_API_CUSTOM_SERVICES", "USE_API_USER_DEFINED_ACTIONS", "USE_VOIP_HA_AUTO_REGISTER",
                  "USE_LDAP_DIRECTORY_API"):
         assert defines.count(f"#define {flag}\n") == 1
+
+
+def test_display_browse_default_keeps_an_external_directory_on_local_contacts(tmp_path):
+    result = configure(tmp_path, EXTERNAL + """  browse: auto
+  on_browse_change:
+    - lambda: id(directory).refresh();
+""", generate=True)
+    assert result.returncode == 0, result.stderr[-1500:]
+    assert "USE_LDAP_DIRECTORY_BROWSE" not in next(tmp_path.rglob("defines.h")).read_text()
+    assert "get_browse_change_trigger" not in next(tmp_path.rglob("main.cpp")).read_text()
+    explicit = configure(tmp_path, EXTERNAL + "  browse: true\n")
+    assert explicit.returncode and "browse requires managed_by_ha" in explicit.stdout + explicit.stderr

@@ -111,6 +111,12 @@ def validate_config(config):
         config["account_id"] = "ha"
     if config["tls"]:
         config["tls_support"] = True
+    # A display package may be reused with an external LDAP provider.
+    # Resolve its default only after ESPHome has merged the user's overrides.
+    if config["browse"] == "auto":
+        config["browse"] = config["managed_by_ha"]
+        if not config["browse"]:
+            config.pop("on_browse_change", None)
     if config["browse"] and not config["managed_by_ha"]:
         raise cv.Invalid("browse requires managed_by_ha")
     if "on_browse_change" in config and not config["browse"]:
@@ -148,7 +154,7 @@ CONFIG_SCHEMA = cv.All(cv.require_esphome_version(2026, 12, 0), cv.Schema({
     cv.Optional("api_actions", default=False): cv.boolean,
     cv.Optional("managed_by_ha", default=False): cv.boolean,
     cv.Optional("contact_photos", default=False): cv.boolean,
-    cv.Optional("browse", default=False): cv.boolean,
+    cv.Optional("browse", default=False): cv.Any(cv.one_of("auto", lower=True), cv.boolean),
     cv.Optional("on_browse_change"): automation.validate_automation(),
     cv.Optional("on_update"): automation.validate_automation(),
     cv.Optional("on_error"): automation.validate_automation(),

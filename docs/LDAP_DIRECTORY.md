@@ -170,7 +170,9 @@ Protocol references: [RFC 4511](https://www.rfc-editor.org/rfc/rfc4511),
 
 Set `browse: true` in a managed `ldap_directory` to enable the display
 browser. Use `on_browse_change` to refresh the list on the main loop.
-The default is off. The host can keep using the normal local contacts.
+The default is off. Display packages can use `browse: auto` to enable it
+only when Home Assistant manages the LDAP connection. External providers
+keep the existing local list and their own directory configuration.
 Managed line changes on the same PBX refresh the shortcuts with that
 line's credentials. An old page cannot be used after switching accounts.
 
