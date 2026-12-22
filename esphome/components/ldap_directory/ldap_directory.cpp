@@ -55,10 +55,22 @@ void LdapDirectory::setup() {
 #ifdef USE_ESPHOME_VOIP_REGISTRATION
   if (!this->account_id_.empty()) {
     this->parent_->add_on_account_changed_callback([this](const std::string &id) {
+#ifdef USE_LDAP_DIRECTORY_MANAGED_LINES
+      if (this->managed_by_ha_ && voip_stack::is_managed_account_id(id)) {
+        this->account_changed_();
+        return;
+      }
+#endif
       if (id == this->account_id_) this->account_changed_();
     });
     this->account_changed_();
   }
+#endif
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  if (this->browse_enabled_) this->parent_->add_on_state_callback([this](voip_stack::CallState) {
+    if (!this->parent_->is_idle() && this->browsing_) this->browse_close();
+    else this->browse_change_.trigger();
+  });
 #endif
   this->ready_ = true;
   this->refresh();
@@ -75,7 +87,31 @@ void LdapDirectory::configure_credentials(std::string username, std::string pass
 void LdapDirectory::account_changed_() {
 #ifdef USE_ESPHOME_VOIP_REGISTRATION
   voip_stack::SipAccountSnapshot snapshot;
-  if (!this->parent_->get_account_snapshot(this->account_id_, &snapshot)) {
+#ifdef USE_LDAP_DIRECTORY_MANAGED_LINES
+  const auto line = this->managed_by_ha_ ? this->parent_->managed_directory_line() : this->account_id_;
+  const bool present = !line.empty() && this->parent_->get_account_snapshot(line, &snapshot);
+  const bool changed = this->config_.line != line ||
+      (present && this->account_loaded_ && this->config_.username != snapshot.config.username);
+  if (changed || !present) {
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+    this->leave_page_();
+#endif
+    // Do not retain the old user's shortcuts while waiting for a new bind.
+    this->interrupt_worker_();
+    this->lock_();
+    this->active_ = false;
+    this->config_.line = line;
+    this->config_.credentials_ready = false;
+    this->config_.password.clear();
+    this->unlock_();
+    if (this->account_loaded_ && present) this->parent_->commit_contact_directory(this, {}, this->account_id_);
+    this->account_loaded_ = false;
+    this->contact_count_ = 0;
+  }
+#else
+  const bool present = this->parent_->get_account_snapshot(this->account_id_, &snapshot);
+#endif
+  if (!present) {
     this->lock_(); this->config_.credentials_ready = false; this->config_.sip_aor.clear(); this->active_ = false; this->unlock_();
     this->interrupt_worker_();
     this->parent_->commit_contact_directory(this, {}, this->account_id_);
@@ -84,6 +120,9 @@ void LdapDirectory::account_changed_() {
     this->search_limited_ = false; this->reported_generation_ = 0;
     this->last_success_ = 0;
     this->status_ = "unconfigured";
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+    if (this->ready_) this->browse_change_.trigger();
+#endif
     return;
   }
   if (this->account_loaded_ && snapshot.revision == this->account_revision_) {
@@ -103,6 +142,9 @@ void LdapDirectory::account_changed_() {
   this->unlock_();
   this->interrupt_worker_();
   if (this->ready_) this->refresh();
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  if (this->ready_) this->browse_change_.trigger();
+#endif
 #endif
 }
 
@@ -125,12 +167,18 @@ void LdapDirectory::configure_directory(std::string server, int32_t port, std::s
                                        std::string account, bool tls, bool enabled) {
   if (!this->managed_by_ha_ || account != "ha" || account != this->account_id_) return;
   if (!enabled) {
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+    this->leave_page_();
+#endif
     this->lock_(); this->enabled_ = false; this->active_ = false; this->unlock_();
     this->cancel_timeout("refresh");
     this->interrupt_worker_();
     this->parent_->commit_contact_directory(this, {}, this->account_id_);
     this->contact_count_ = 0; this->omitted_count_ = this->discarded_count_ = 0;
     this->search_limited_ = false; this->reported_generation_ = 0; this->status_ = "disabled";
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+    this->browse_change_.trigger();
+#endif
     return;
   }
   if (server.empty() || server.size() > 253 || base.empty() || base.size() > 1024 || bind.size() > 1024 ||
@@ -148,9 +196,129 @@ void LdapDirectory::configure_directory(std::string server, int32_t port, std::s
   this->lock_(); this->enabled_ = true; this->unlock_();
   this->interrupt_worker_();
   this->refresh();
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  this->browse_change_.trigger();
+#endif
 }
 
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+bool LdapDirectory::browse_available() const {
+  return this->browse_enabled_ && this->ready_ && this->enabled_ && this->account_loaded_ &&
+      !this->config_.base_dn.empty() && !this->config_.line.empty() && this->parent_->is_idle();
+}
+
+void LdapDirectory::request_page_(uint32_t page) {
+  if (!this->browse_available() || this->browse_busy_ || page >= 65536U) return;
+  this->cancel_timeout("refresh");
+  this->cancel_timeout("browse");
+  this->browsing_ = this->browse_busy_ = true;
+  this->browse_error_ = this->browse_more_ = false;
+  this->browse_count_ = 0;
+  this->browse_page_ = page;
+  this->browse_scope_ = "ldap:" + std::to_string(++this->browse_serial_);
+  // Cancel an ordinary refresh before lending its stage to the display.
+  if (!page) this->interrupt_worker_();
+  this->lock_();
+  this->requested_page_ = page;
+  this->browse_requested_ = this->active_ = true;
+  this->unlock_();
+  this->wake_worker_();
+  this->browse_change_.trigger();
+}
+
+void LdapDirectory::leave_page_() {
+  if (!this->browsing_) return;
+  this->cancel_timeout("browse");
+  this->browsing_ = this->browse_busy_ = this->browse_error_ = this->browse_more_ = false;
+  this->browse_count_ = this->browse_page_ = 0;
+  this->browse_scope_.clear();
+  this->lock_();
+  this->active_ = this->browse_requested_ = false;
+  this->unlock_();
+  this->interrupt_worker_();
+  this->browse_change_.trigger();
+}
+
+void LdapDirectory::browse_open() { this->request_page_(0); }
+void LdapDirectory::browse_previous() {
+  if (this->browsing_ && this->browse_has_previous()) this->request_page_(this->browse_page_ - 1);
+}
+void LdapDirectory::browse_next() {
+  if (this->browsing_ && this->browse_has_next()) this->request_page_(this->browse_page_ + 1);
+}
+void LdapDirectory::browse_close() {
+  if (!this->browsing_) return;
+  this->leave_page_();
+  this->refresh();
+}
+
+void LdapDirectory::browse_call(std::string_view id, std::string_view scope) {
+  if (!this->browse_available() || !this->browsing_ || this->browse_busy_ || scope != this->browse_scope_) return;
+  const auto line = this->parent_->managed_directory_line();
+  if (line != this->config_.line || !this->parent_->is_registered(line)) return;
+  const voip_stack::ContactEntry *match = nullptr;
+  for (size_t i = 0; i < this->browse_count_; ++i) {
+    if (this->stage_[i].stable_id() != id) continue;
+    if (match != nullptr) return;
+    match = &this->stage_[i];
+  }
+  if (match == nullptr || match->route.empty()) return;
+  const std::string target(match->route.data(), match->route.size());
+  this->browse_close();
+#ifdef USE_ESPHOME_VOIP_STACK_VIDEO
+  this->parent_->start_call_on_line(target, line, this->parent_->get_video_send(), this->parent_->get_video_receive());
+#else
+  this->parent_->start_call_on_line(target, line, false, false);
+#endif
+}
+
+bool LdapDirectory::read_page_(Client &client, const Configuration &cfg, const std::string &dn, uint32_t page,
+                               uint32_t generation, bool resume) {
+  if (!resume) {
+    this->cursor_.clear();
+    this->cursor_page_ = 0;
+    this->cursor_generation_ = generation;
+    if (!client.bind(dn, cfg.password, this->timeout_ms_)) return false;
+  }
+  Search search;
+  search.base_dn = cfg.base_dn;
+  // Every directory row has a uid. LDAP container entries do not.
+  search.filter = "(uid=*)";
+  search.page_size = std::min<size_t>(32, this->stage_capacity_);
+  const auto deadline = phone_client::monotonic_ms() + this->timeout_ms_;
+  // RFC 2696 cookies are forward-only and connection-bound. To go back,
+  // replay earlier pages without keeping their rows in RAM.
+  for (; this->cursor_page_ <= page; ++this->cursor_page_) {
+    const auto now = phone_client::monotonic_ms();
+    if (now >= deadline || this->generation_.load() != generation) return false;
+    search.page_cookie = this->cursor_;
+    const bool read = client.search_each(search, [&](Entry &&entry) {
+      if (this->generation_.load() != generation) return false;
+      if (this->cursor_page_ < page) return true;
+      DirectoryContact mapped;
+      if (!map_contact(entry, cfg.sip_host, cfg.sip_port, cfg.sip_tcp, &mapped, true)) return true;
+      if (mapped.kind == "sip_account" && mapped.user == cfg.username) return true;
+      if (this->stage_count_ >= this->stage_capacity_) return false;
+      auto &contact = this->stage_[this->stage_count_++];
+      contact.id = std::move(mapped.id);
+      contact.name = std::move(mapped.name);
+      contact.number = std::move(mapped.number);
+      contact.route = mapped.uri.empty() ? std::move(mapped.user) : std::move(mapped.uri);
+      contact.account_id = cfg.line;
+      return true;
+    }, static_cast<uint32_t>(deadline - now));
+    if (!read || client.result_code() != 0) return false;
+    this->cursor_ = client.page_cookie();
+    if (this->cursor_.empty() && this->cursor_page_ < page) return false;
+  }
+  return true;
+}
+#endif
+
 void LdapDirectory::refresh() {
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  this->leave_page_();
+#endif
   if (!this->ready_ || this->is_failed() || !this->enabled_) return;
   this->cancel_timeout("refresh");
   this->lock_();
@@ -172,6 +340,14 @@ void LdapDirectory::worker_run_() {
   this->lock_();
   // The main loop owns a completed stage until its atomic commit finishes.
   // Keep any later refresh intent active; the consumer wakes us afterwards.
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  if (this->cursor_generation_ != this->generation_.load() && !this->cursor_.empty()) {
+    this->cursor_.clear();
+    this->unlock_();
+    this->stream_.close();
+    this->lock_();
+  }
+#endif
   if (this->pending_result_) { this->unlock_(); return; }
   if (!this->active_ || !this->enabled_ || !this->config_.credentials_ready) { this->unlock_(); return; }
   this->active_ = false;
@@ -180,10 +356,46 @@ void LdapDirectory::worker_run_() {
   this->result_limited_ = false;
   Configuration cfg = this->config_;
   const uint32_t generation = this->generation_.load();
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  const bool browse = this->browse_requested_;
+  const auto page = this->requested_page_;
+  this->browse_requested_ = false;
+  this->result_page_ = browse;
+  const bool resume = browse && page == this->cursor_page_ && !this->cursor_.empty() &&
+                      this->cursor_generation_ == generation;
+#endif
   this->unlock_();
   voip_stack::SipTargetParts own;
   if (voip_stack::sip_parse_target_uri(cfg.sip_aor, own)) own.port = cfg.sip_port;
   const std::string host = cfg.host.empty() ? cfg.sip_host : cfg.host;
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  if (browse) {
+    Client client(this->stream_);
+    client.set_receive_buffer(this->receive_buffer_, this->receive_size_);
+    std::string dn = "uid=" + escape_dn_value(cfg.username) + ",ou=accounts," + cfg.base_dn;
+    if (!resume) {
+      this->stream_.close();
+      this->cursor_.clear();
+    }
+    const bool success = (resume || this->stream_.connect(host, cfg.port, this->timeout_ms_, cfg.tls, cfg.ca_pem)) &&
+        generation == this->generation_.load() && this->read_page_(client, cfg, dn, page, generation, resume);
+    if (!success || this->cursor_.empty() || generation != this->generation_.load()) {
+      if (success) client.unbind(500);
+      this->stream_.close();
+      this->cursor_.clear();
+    }
+    this->lock_();
+    if (generation == this->generation_.load()) {
+      this->result_generation_ = generation;
+      this->result_code_ = success ? 0 : 80;
+      this->result_more_ = success && !this->cursor_.empty();
+      this->pending_result_ = true;
+    } else this->reset_stage_();
+    this->unlock_();
+    this->notify_main_();
+    return;
+  }
+#endif
   bool ok = this->stream_.connect(host, cfg.port, this->timeout_ms_, cfg.tls, cfg.ca_pem) &&
       generation == this->generation_.load();
   uint16_t discarded = 0;
@@ -234,7 +446,11 @@ void LdapDirectory::worker_run_() {
       contact.auto_blf = !this->managed_by_ha_ ||
           (kind != "contact" && kind != "group" && kind != "automation" && kind != "service");
 #endif
+#ifdef USE_LDAP_DIRECTORY_MANAGED_LINES
+      contact.account_id = cfg.line;
+#else
       contact.account_id = this->account_id_;
+#endif
       contact.kind = kind == "esphome" ? voip_stack::ContactKind::ESP : kind == "sip_account" ? voip_stack::ContactKind::SIP_ACCOUNT :
           kind == "browser" ? voip_stack::ContactKind::BROWSER : kind == "automation" ? voip_stack::ContactKind::AUTOMATION :
           kind == "group" ? voip_stack::ContactKind::GROUP : kind == "service" ? voip_stack::ContactKind::SERVICE : voip_stack::ContactKind::CONTACT;
@@ -294,13 +510,38 @@ void LdapDirectory::loop() {
   const unsigned discarded = this->result_discarded_;
   const auto omitted = this->result_omitted_;
   const bool limited = this->result_limited_;
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  if (this->result_page_) {
+    const bool current = generation == this->generation_.load() && this->browsing_;
+    if (current) {
+      this->browse_count_ = code == 0 ? count : 0;
+      this->browse_more_ = this->result_more_;
+      this->browse_busy_ = false;
+      this->browse_error_ = code != 0;
+    }
+    if (!current || code != 0) this->reset_stage_();
+    this->pending_result_ = false;
+    const bool again = this->active_;
+    this->unlock_();
+    if (again) this->wake_worker_();
+    if (current) {
+      this->Component::set_timeout("browse", 45000, [this]() { this->browse_close(); });
+      this->browse_change_.trigger();
+    }
+    return;
+  }
+#endif
   this->unlock_();
   uint32_t error = code;
   voip_stack::DirectoryCommitInfo info;
   if (generation == this->generation_.load() && error == 0) {
     // No LDAP lock across the core callback: consumers may reconfigure or
     // request another refresh. The pending flag keeps the worker off stage.
+#ifdef USE_LDAP_DIRECTORY_MANAGED_LINES
+    const auto committed = this->parent_->commit_contact_directory(this, this->stage_, count, this->config_.line, &info);
+#else
     const auto committed = this->parent_->commit_contact_directory(this, this->stage_, count, this->account_id_, &info);
+#endif
     if (committed != voip_stack::DirectoryCommitResult::APPLIED && committed != voip_stack::DirectoryCommitResult::UNCHANGED) error = 80;
   }
   this->lock_();

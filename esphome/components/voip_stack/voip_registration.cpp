@@ -367,6 +367,17 @@ bool VoipStack::is_registered(const std::string& id) {
 }
 
 
+#ifdef USE_LDAP_DIRECTORY_MANAGED_LINES
+std::string VoipStack::managed_directory_line() const {
+  // A secondary line may lend credentials only to its own PBX.
+  if (!is_managed_account_id(this->default_line_) || this->default_line_ == "ha") return "ha";
+  if (this->transport_ == nullptr ||
+      !static_cast<const SipTransport *>(this->transport_.get())->same_registrar("ha", this->default_line_))
+    return {};
+  return this->default_line_;
+}
+#endif
+
 bool VoipStack::select_line(const std::string& id) {
   // Selecting a line changes only the next originate decision, never the
   // identity, authentication context or transport of a running call.

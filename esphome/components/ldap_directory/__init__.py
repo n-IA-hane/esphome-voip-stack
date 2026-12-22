@@ -111,6 +111,10 @@ def validate_config(config):
         config["account_id"] = "ha"
     if config["tls"]:
         config["tls_support"] = True
+    if config["browse"] and not config["managed_by_ha"]:
+        raise cv.Invalid("browse requires managed_by_ha")
+    if "on_browse_change" in config and not config["browse"]:
+        raise cv.Invalid("on_browse_change requires browse")
     if config["managed_by_ha"]:
         if config.get("account_id") != "ha":
             raise cv.Invalid("managed_by_ha requires account_id: ha")
@@ -144,6 +148,8 @@ CONFIG_SCHEMA = cv.All(cv.require_esphome_version(2026, 12, 0), cv.Schema({
     cv.Optional("api_actions", default=False): cv.boolean,
     cv.Optional("managed_by_ha", default=False): cv.boolean,
     cv.Optional("contact_photos", default=False): cv.boolean,
+    cv.Optional("browse", default=False): cv.boolean,
+    cv.Optional("on_browse_change"): automation.validate_automation(),
     cv.Optional("on_update"): automation.validate_automation(),
     cv.Optional("on_error"): automation.validate_automation(),
     cv.Optional("on_truncated"): automation.validate_automation(),
@@ -186,6 +192,10 @@ async def to_code(config):
         esp32.add_idf_sdkconfig_option("CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY", True)
     if config["api_actions"]:
         cg.add_define("USE_LDAP_DIRECTORY_API")
+    if config["managed_by_ha"]:
+        cg.add_define("USE_LDAP_DIRECTORY_MANAGED_LINES")
+    if config["browse"]:
+        cg.add_define("USE_LDAP_DIRECTORY_BROWSE")
     if config["contact_photos"]:
         cg.add_define("USE_ESPHOME_VOIP_CONTACT_PHOTO")
     var = cg.new_Pvariable(config[CONF_ID])
@@ -202,6 +212,10 @@ async def to_code(config):
     cg.add(var.set_refresh_interval(config["refresh_interval"].total_milliseconds))
     for key in ("max_entries", "receive_buffer_size", "task_core", "task_priority", "task_stack_size", "task_stack_in_psram", "buffer_in_psram"):
         cg.add(getattr(var, f"set_{key}")(config[key]))
+    if config["browse"]:
+        cg.add(var.set_browse_enabled(True))
+        for conf in config.get("on_browse_change", []):
+            await automation.build_automation(var.get_browse_change_trigger(), [], conf)
     for event in ("update", "error", "truncated", "invalid_records"):
         for conf in config.get(f"on_{event}", []):
             await automation.build_automation(getattr(var, f"get_{event}_trigger")(), [(cg.uint32, "value")], conf)

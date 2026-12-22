@@ -170,6 +170,9 @@ class VoipStack : public Component {
   Trigger<std::string, bool, bool, uint32_t, uint32_t, uint32_t, uint32_t> *get_message_waiting_trigger() { return &this->message_waiting_trigger_; }
   template<typename F> void add_on_message_waiting_callback(F &&callback) { this->message_waiting_callbacks_.add(std::forward<F>(callback)); }
 #endif
+#ifdef USE_LDAP_DIRECTORY_MANAGED_LINES
+  std::string managed_directory_line() const;
+#endif
   bool select_line(const std::string &id);
   bool set_preferred_line(const std::string &id);
   Trigger<std::string, std::string, int> *get_registration_state_trigger() { return &this->registration_state_trigger_; }

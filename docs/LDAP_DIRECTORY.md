@@ -25,7 +25,7 @@ The existing `voip_stack` component must be configured separately. LDAPS checks
 the server name and its certificate using the ESP certificate bundle, or the
 configured `ca_certificate` PEM. Plain TCP is an explicit configuration choice;
 Simple Bind requires a protected network or TLS to keep credentials confidential.
-StartTLS, SASL and paged searches are not implemented.
+StartTLS and SASL are not implemented.
 
 For a shared SIP account, use `account_id: ha` instead of explicit credentials.
 The directory reads an owned snapshot from the existing registration owner and
@@ -165,3 +165,26 @@ Protocol references: [RFC 4511](https://www.rfc-editor.org/rfc/rfc4511),
 [RFC 4513](https://www.rfc-editor.org/rfc/rfc4513),
 [RFC 2696](https://www.rfc-editor.org/rfc/rfc2696) and
 [ESP-TLS](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32/api-reference/protocols/esp_tls.html).
+
+## Quick dial and browsing on a managed display
+
+Set `browse: true` in a managed `ldap_directory` to enable the display
+browser. Use `on_browse_change` to refresh the list on the main loop.
+The default is off. The host can keep using the normal local contacts.
+Managed line changes on the same PBX refresh the shortcuts with that
+line's credentials. An old page cannot be used after switching accounts.
+
+The display uses `browse_open()`, `browse_next()`, `browse_previous()` and
+`browse_close()`. While browsing, read `browse_count()` and
+`browse_contact(index)` on the main loop. Copy the stable ID and
+`browse_scope()` into the row and pass both to `browse_call(id, scope)`.
+A pointer or view must never outlive a page change. Use `browse_busy()`
+and `browse_error()` for status.
+
+The client uses the existing LDAP worker and stage with RFC 2696 simple
+paged results on the managed account directory. Each page contains at
+most 32 records, further limited by `max_entries`. Next reuses the active
+connection and cursor. Going back opens a new search and replays earlier
+pages without retaining them. The browser closes after 45 seconds without
+navigation, on a call, or when the directory is refreshed. Paging must
+be supported by the server. An error leaves the quick dial book intact.

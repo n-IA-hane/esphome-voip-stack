@@ -48,6 +48,26 @@ class LdapDirectory : public phone_client::WorkerComponent
   size_t omitted_count() const { return this->omitted_count_; }
   size_t discarded_count() const { return this->discarded_count_; }
   bool search_limited() const { return this->search_limited_; }
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  void set_browse_enabled(bool enabled) { this->browse_enabled_ = enabled; }
+  bool browse_available() const;
+  bool browsing() const { return this->browsing_; }
+  bool browse_busy() const { return this->browse_busy_; }
+  bool browse_error() const { return this->browse_error_; }
+  size_t browse_count() const { return this->browse_count_; }
+  const voip_stack::ContactEntry *browse_contact(size_t index) const {
+    return index < this->browse_count_ ? &this->stage_[index] : nullptr;
+  }
+  std::string_view browse_scope() const { return this->browse_scope_; }
+  bool browse_has_previous() const { return this->browse_page_ > 0 && !this->browse_busy_; }
+  bool browse_has_next() const { return this->browse_more_ && !this->browse_busy_; }
+  void browse_open();
+  void browse_close();
+  void browse_previous();
+  void browse_next();
+  void browse_call(std::string_view id, std::string_view scope);
+  Trigger<> *get_browse_change_trigger() { return &this->browse_change_; }
+#endif
   Trigger<uint32_t> *get_update_trigger() { return &this->updated_; }
   Trigger<uint32_t> *get_error_trigger() { return &this->error_; }
   Trigger<uint32_t> *get_truncated_trigger() { return &this->truncated_; }
@@ -55,10 +75,29 @@ class LdapDirectory : public phone_client::WorkerComponent
  protected:
   struct Configuration {
     std::string host, base_dn, bind_dn, filter{"(|(telephoneNumber=*)(labeledURI=*))"}, username, password, ca_pem;
+#ifdef USE_LDAP_DIRECTORY_MANAGED_LINES
+    std::string line;
+#endif
     std::string sip_host, sip_aor;  // Bound SIP identity, never the manual LDAP bind username.
     uint16_t port{389}, sip_port{5060};
     bool tls{false}, sip_tcp{false}, credentials_ready{false};
   } config_;
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  // The main loop borrows the existing LDAP stage until navigation or refresh.
+  // Only the worker touches the connection and the opaque paging cookie.
+  bool browse_enabled_{false}, browsing_{false}, browse_busy_{false}, browse_error_{false}, browse_more_{false};
+  size_t browse_count_{0};
+  uint32_t browse_page_{0}, browse_serial_{0};
+  std::string browse_scope_;
+  Trigger<> browse_change_;
+  void request_page_(uint32_t page);
+  void leave_page_();
+  bool browse_requested_{false}, result_page_{false}, result_more_{false};
+  uint32_t requested_page_{0}, cursor_page_{0}, cursor_generation_{0};
+  std::string cursor_;
+  bool read_page_(Client &client, const Configuration &cfg, const std::string &dn, uint32_t page,
+                  uint32_t generation, bool resume);
+#endif
   void worker_run_() override;
   void account_changed_();
   void reset_stage_();
