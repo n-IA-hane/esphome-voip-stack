@@ -89,6 +89,9 @@ class SipTransport : public SipPhoneTransport {
   ~SipTransport() override;
 
   void set_accept_direct_calls(bool enabled) { this->accept_direct_calls_ = enabled; }
+#ifdef USE_ESPHOME_VOIP_DISTINCTIVE_RINGTONES
+  void set_distinctive_ringtones(SipRingtoneTable table) { this->ringtones_ = table; }
+#endif
   void set_calling_timeout(uint32_t milliseconds) { this->calling_timeout_ms_ = milliseconds; }
   bool initialized() const {
 #ifdef USE_ESPHOME_VOIP_STACK_SIGNALING_PSRAM
@@ -772,6 +775,9 @@ class SipTransport : public SipPhoneTransport {
   uint32_t last_invite_cseq_number_{0};
   uint32_t remote_dialog_cseq_{0};
   uint32_t last_invite_peer_ip_v4_{0};
+#ifdef USE_ESPHOME_VOIP_DISTINCTIVE_RINGTONES
+  SipRingtoneTable ringtones_;
+#endif
 #ifdef USE_ESPHOME_VOIP_PAGING
   std::vector<uint32_t> paging_auto_answer_peers_;
 #endif

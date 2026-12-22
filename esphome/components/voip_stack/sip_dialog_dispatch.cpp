@@ -317,6 +317,9 @@ bool SipTransport::handle_invite_(const std::string &message, const sockaddr_in 
   signal.selected_tx_format = selected_tx;
   signal.media_answer_pending = this->delayed_offer_pending_;
   signal.from_registered_account = incoming_account >= 0;
+#ifdef USE_ESPHOME_VOIP_DISTINCTIVE_RINGTONES
+  signal.ringtone_url = this->ringtones_.select(message);
+#endif
 #if defined(USE_ESPHOME_VOIP_CALLER_IMAGES) && defined(USE_ESPHOME_VOIP_REGISTRATION)
   if (incoming_account >= 0) {
     // match_incoming already checks the live binding IP. A direct call, a proxy

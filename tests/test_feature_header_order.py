@@ -16,7 +16,7 @@ def test_header_first_loads_features_and_preserves_signal_abi(tmp_path, features
     core.mkdir(parents=True)
     (core / 'defines.h').write_text('#pragma once\n' + (
         '#define USE_ESPHOME_VOIP_STACK_SPEAKER\n#define USE_ESPHOME_VOIP_PCM_TX_CONVERSION\n'
-        '#define USE_ESPHOME_VOIP_PAGING\n' if features else ''))
+        '#define USE_ESPHOME_VOIP_DISTINCTIVE_RINGTONES\n#define USE_ESPHOME_VOIP_PAGING\n' if features else ''))
     # Only the ESP heap boundary is declared. The converter, DSP interface,
     # feature gates and SipSignal declaration are the production headers.
     (core / 'helpers.h').write_text('''#pragma once
@@ -48,7 +48,7 @@ using esphome::voip_stack::SipSignal;
 template<class T,class=void>struct Paging:std::false_type{};
 template<class T>struct Paging<T,std::void_t<decltype(T::paging_auto_answer),decltype(T::paging_manual_answer)>>:std::true_type{};
 template<class T>bool flags(const T&s){
- if constexpr(Paging<T>::value)return s.paging_auto_answer&&!s.paging_manual_answer;
+ if constexpr(Paging<T>::value)return s.paging_auto_answer&&!s.paging_manual_answer&&s.ringtone_url==nullptr;
  return true;
 }
 extern "C" unsigned late_size(){return sizeof(SipSignal);}

@@ -76,6 +76,9 @@ void VoipStack::clear_call_identity_() {
   this->current_dest_route_id_.clear();
   this->current_dest_name_.clear();
   this->current_dialed_dest_name_.clear();
+#ifdef USE_ESPHOME_VOIP_DISTINCTIVE_RINGTONES
+  this->incoming_ringtone_ = nullptr;
+#endif
 #ifdef USE_ESPHOME_VOIP_CALLER_IMAGES
   this->incoming_photo_ = {};
 #endif
@@ -1260,6 +1263,9 @@ void VoipStack::on_sip_signal_received_(const SipSignal &msg) {
         }
         this->ringing_start_time_ = millis();
         this->incoming_setup_pending_ = false;
+#ifdef USE_ESPHOME_VOIP_DISTINCTIVE_RINGTONES
+        this->incoming_ringtone_ = msg.ringtone_url;
+#endif
         this->set_call_state_(CallState::RINGING);
         ESP_LOGI(TAG, "%s: ringing (waiting for local answer)", this->device_name_.c_str());
       }

@@ -407,6 +407,52 @@ with the incoming call. This works without LDAP. The display application
 decides which images to fetch and draw. See [caller image delivery](esphome/components/voip_stack/README.md#caller-image-delivery)
 for the registration requirements, display hooks and URL checks.
 
+### Distinctive ringtones
+
+Give the front door and the office different sounds. In a VoIP Stack phone
+profile with a local ringtone, add your clips under `audio_file` and map the
+SIP keys from your PBX to their IDs. Keep the existing phone configuration
+and add the following settings.
+
+```yaml
+audio_file:
+  - id: door_bell
+    file: sounds/door.flac
+  - id: office_ring
+    file: sounds/office.flac
+
+voip_stack:
+  distinctive_ringtones:
+    entrance: door_bell
+    sales: office_ring
+```
+
+Rebuild and install the firmware after changing the map or the clips. Each
+clip occupies space in flash. A compatible INVITE with
+`Alert-Info: <http://127.0.0.1>;info=sales` selects `office_ring` for that
+call. The phone matches keys without regard to case. Use 1 to 32 ASCII
+letters, digits, underscores or hyphens, starting with a letter or digit.
+Auto-answer, intercom and paging keys are reserved.
+
+The same map applies to direct SIP calls if you already allow them. The
+phone never fetches the URI in an INVITE. Missing, unknown or ambiguous
+keys and calls with `Answer-Mode` keep the normal ringtone. This option
+does not change who may call or which calls answer automatically. Omit
+the map to leave the feature out of the firmware.
+
+In your own ESPHome project, use this expression as the `media_url` of
+your existing `media_player.play_media` action while the phone rings.
+Replace `phone` and `default_ring` with your `voip_stack` and default
+`audio_file` IDs. The player needs an `audio_file` media source.
+
+```yaml
+media_url: !lambda |-
+  return id(phone).get_ringtone_url("audio-file://default_ring");
+```
+
+The getter is compiled when the map has at least one entry. Outside local
+ringing it returns the default supplied by your action.
+
 ### Per-call paging answer mode
 
 Paging uses the standard SIP `Answer-Mode` header from
@@ -1242,6 +1288,7 @@ central JSON `set_contacts` service is a separate supported interface.
 | `static_contacts` | `[]` | YAML dial plan. |
 | `extension` | `""` | Local SIP extension/user part. |
 | `caller_images` | `false` | Advertise caller image support on REGISTER and expose a validated SIP Call-Info photo link to the display. |
+| `distinctive_ringtones` | `{}` | Map SIP Alert-Info keys to local audio_file IDs for [distinctive ringtones](#distinctive-ringtones). |
 | `paging_auto_answer_peers` | `[]` | Trusted source IPv4 addresses for per-call direct paging; at most 16 retained. |
 | `registration.accounts[].allow_paging_auto_answer` | `false` | Allow per-call paging from that matched manual PBX account. |
 | `initial_contact` | `""` | Initial SIP username, number or URI. Empty selects the first alphabetical contact. Explicit targets remain usable without LDAP on the selected SIP line. |

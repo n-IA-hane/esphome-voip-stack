@@ -4,6 +4,7 @@
 # https://github.com/sponsors/n-IA-hane
 
 import logging
+import re
 
 import esphome.codegen as cg
 import esphome.config_validation as cv
@@ -83,6 +84,7 @@ def _validate_calling_timeout(value):
 CONF_ON_DESTINATION_CHANGED = "on_destination_changed"
 CONF_ON_PEER_CHANGED = "on_peer_changed"
 CONF_CALLER_IMAGES = "caller_images"
+CONF_DISTINCTIVE_RINGTONES = "distinctive_ringtones"
 CONF_ON_PHONEBOOK_UPDATE = "on_phonebook_update"
 
 CONF_ON_RINGING = "on_ringing"
@@ -151,6 +153,7 @@ AUDIO_CODEC_G722 = "g722"
 
 voip_stack_ns = cg.esphome_ns.namespace("voip_stack")
 VoipStack = voip_stack_ns.class_("VoipStack", cg.Component)
+SipRingtone = voip_stack_ns.struct("SipRingtone")
 TransportType = voip_stack_ns.enum("TransportType", is_class=True)
 PcmFormat = voip_stack_ns.enum("PcmFormat", is_class=True)
 AudioCodec = voip_stack_ns.enum("AudioCodec", is_class=True)
@@ -607,6 +610,24 @@ def _static_contact_entry(contact, default_transport: str) -> str:
         return f"{name}|{contact['route']}|{ip}|{contact[CONF_PORT]}|{contact[CONF_RTP_PORT_ACTION]}|{transport}"
     return f"{name}|{ip}|{contact[CONF_PORT]}|{contact[CONF_RTP_PORT_ACTION]}|{transport}"
 
+def _distinctive_ringtones(value):
+    """Only named, embedded audio files can be selected by an incoming INVITE."""
+    if not isinstance(value, dict):
+        raise cv.Invalid("distinctive_ringtones must map Alert-Info keys to audio_file IDs")
+    result = {}
+    for key, file_id in value.items():
+        if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}", key):
+            raise cv.Invalid("Use a 1 to 32 character Alert-Info key starting with a letter or digit")
+        key = key.lower()
+        normalized = key.replace("_", "").replace("-", "")
+        if any(word in normalized for word in ("autoanswer", "answerafter", "intercom", "paging", "autopickup")):
+            raise cv.Invalid("Auto-answer and intercom keys are reserved")
+        if key in result:
+            raise cv.Invalid("Duplicate Alert-Info key (case insensitive)")
+        result[key] = cv.use_id(audio.AudioFile)(cv.string_strict(file_id))
+    return result
+
+
 VoipHAIntegration = voip_stack_ns.class_("VoipHAIntegration", cg.Component, cg.Parented.template(VoipStack))
 
 CONFIG_SCHEMA = cv.All(cv.require_esphome_version(2026, 12, 0), ha_integration.prepare, cv.Schema(
@@ -614,6 +635,7 @@ CONFIG_SCHEMA = cv.All(cv.require_esphome_version(2026, 12, 0), ha_integration.p
         cv.Optional("ha_integration"): ha_integration.schema,
         cv.Optional("registration"): registration.SCHEMA,
         cv.Optional(CONF_CALLER_IMAGES, default=False): cv.boolean,
+        cv.Optional(CONF_DISTINCTIVE_RINGTONES): _distinctive_ringtones,
         cv.Optional("blf"): blf.SCHEMA,
         cv.Optional("on_blf_state"): automation.validate_automation(),
         cv.Optional("on_registration_state"): automation.validate_automation(),
@@ -799,6 +821,11 @@ def _final_validate(config):
             "attempts; an omitted value or 0s leaves them unlimited."
         )
     registration.final_validate(config)
+    if tones := config.get(CONF_DISTINCTIVE_RINGTONES):
+        # Only the top-level audio_file component registers audio-file:// IDs.
+        named = {str(item[CONF_ID]) for item in fv.full_config.get().get("audio_file", [])}
+        if any(str(file_id) not in named for file_id in tones.values()):
+            raise cv.Invalid("distinctive_ringtones requires a top-level audio_file ID for each sound")
     ha_integration.validate(config, fv.full_config.get())
     blf.final_validate(config, fv.full_config.get())
     protocol = config.get(CONF_TRANSPORT, TRANSPORT_UDP)
@@ -1043,6 +1070,13 @@ FINAL_VALIDATE_SCHEMA = _final_validate
 async def _add_core_settings(var, config):
     if config[CONF_CALLER_IMAGES]:
         cg.add_define("USE_ESPHOME_VOIP_CALLER_IMAGES")
+    if tones := config.get(CONF_DISTINCTIVE_RINGTONES):
+        cg.add_define("USE_ESPHOME_VOIP_DISTINCTIVE_RINGTONES")
+        table = cg.static_const_array(cg.unique_global_id("voip_ringtones", SipRingtone), [
+            cg.StructInitializer(SipRingtone, ("key", key), ("url", f"audio-file://{file_id}"))
+            for key, file_id in tones.items()
+        ])
+        cg.add(var.set_distinctive_ringtones(table, len(tones)))
 
     if CONF_MICROPHONE in config and config[CONF_AUDIO][CONF_TX] is not None:
         cg.add_define("USE_ESPHOME_VOIP_STACK_MIC")

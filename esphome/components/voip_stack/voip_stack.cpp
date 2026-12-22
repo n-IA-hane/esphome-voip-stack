@@ -315,6 +315,9 @@ bool VoipStack::setup_transport_() {
     return false;
   }
   transport->set_accept_direct_calls(this->accept_direct_calls_);
+#ifdef USE_ESPHOME_VOIP_DISTINCTIVE_RINGTONES
+  transport->set_distinctive_ringtones(this->ringtones_);
+#endif
   transport->set_calling_timeout(this->calling_timeout_ms_);
   this->transport_ = std::move(transport);
 #else

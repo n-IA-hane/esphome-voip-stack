@@ -92,6 +92,11 @@ Configuration variables
 - **use_ha_as_first_contact** (*Optional*, boolean): Put the Home Assistant peer
   first in the dial plan. Defaults to ``false``.
 - **ringing_timeout** / **calling_timeout** (*Optional*, time): Guard timers.
+- **distinctive_ringtones** (*Optional*, mapping) associates SIP Alert-Info
+  keys with top-level ``audio_file`` IDs. With a nonempty map, use
+  ``id(phone).get_ringtone_url("audio-file://default_ring")`` in the
+  existing local ringtone action. An accepted call with an unknown key
+  keeps the supplied default. The phone never downloads the Alert-Info URI.
 - **dc_offset_removal** (*Optional*, boolean): Remove DC bias on TX.
 - **audio_debug** (*Optional*, boolean): Verbose audio diagnostics.
 - **buffers_in_psram** (*Optional*, boolean): Store VoIP-owned staging buffers in

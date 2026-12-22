@@ -368,6 +368,13 @@ class VoipStack : public Component {
   void answer_call();
   void decline_call(const std::string &reason = "");
   bool is_ringing() const { return this->call_state_.load(std::memory_order_acquire) == CallState::RINGING; }
+#ifdef USE_ESPHOME_VOIP_DISTINCTIVE_RINGTONES
+  void set_distinctive_ringtones(const SipRingtone *entries, size_t count) { this->ringtones_ = {entries, count}; }
+  // Read on the main loop, from the existing local ringtone action.
+  const char *get_ringtone_url(const char *fallback) const {
+    return this->is_ringing() && this->incoming_ringtone_ != nullptr ? this->incoming_ringtone_ : fallback;
+  }
+#endif
   bool is_calling() const {
     const CallState state = this->call_state_.load(std::memory_order_acquire);
     return state == CallState::CALLING || state == CallState::REMOTE_RINGING;
@@ -1136,6 +1143,10 @@ class VoipStack : public Component {
   // active peer name, but must not rewrite the dialed destination reported by
   // the terminal snapshot.
   std::string current_dialed_dest_name_;
+#ifdef USE_ESPHOME_VOIP_DISTINCTIVE_RINGTONES
+  SipRingtoneTable ringtones_;
+  const char *incoming_ringtone_{nullptr};
+#endif
 #ifdef USE_ESPHOME_VOIP_CALLER_IMAGES
   SipCallerImage incoming_photo_;
 #endif

@@ -10,6 +10,9 @@
 #endif
 
 #include "sip_uri_user.h"
+#ifdef USE_ESPHOME_VOIP_DISTINCTIVE_RINGTONES
+#include "sip_ringtone.h"
+#endif
 
 #include <cstddef>
 #include <cstdint>
@@ -226,6 +229,9 @@ struct SipSignal {
   // An offer in our UAS 200 is provisional until its matching ACK answers it.
   bool media_answer_pending{false};
   bool from_registered_account{false};
+#ifdef USE_ESPHOME_VOIP_DISTINCTIVE_RINGTONES
+  const char *ringtone_url{nullptr};
+#endif
 #ifdef USE_ESPHOME_VOIP_CALLER_IMAGES
   SipCallerImage incoming_photo;
 #endif
