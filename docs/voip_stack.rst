@@ -92,6 +92,9 @@ Configuration variables
 - **use_ha_as_first_contact** (*Optional*, boolean): Put the Home Assistant peer
   first in the dial plan. Defaults to ``false``.
 - **ringing_timeout** / **calling_timeout** (*Optional*, time): Guard timers.
+- **tone_country** (*Optional*, string): Country code for local ringback,
+  busy and congestion tones. Defaults to ``ITU``. Set ``"OFF"`` to disable
+  local tones while keeping network announcements.
 - **distinctive_ringtones** (*Optional*, mapping) associates SIP Alert-Info
   keys with top-level ``audio_file`` IDs. With a nonempty map, use
   ``id(phone).get_ringtone_url("audio-file://default_ring")`` in the
@@ -113,7 +116,9 @@ Triggers
 
 - **on_ringing**: Inbound call starts ringing. Provides ``peer``.
 - **on_calling**: Outbound call starts. Provides ``peer``.
-- **on_dest_ringing**: Remote side reports ringing. Provides ``peer``.
+- **on_dest_ringing**: Remote side reports ringing (180). Provides ``peer``.
+- **on_call_progress**: Outgoing INVITE progress (101 to 199). Provides
+  the integer ``code``. Only 180 reports ringing.
 - **on_in_call**: Media is established. Provides ``peer``.
 - **on_hangup**: Call ends normally. Provides ``peer`` and ``reason``.
 - **on_call_failed**: Call ends in a failure terminal state. Provides ``peer`` and ``reason``.

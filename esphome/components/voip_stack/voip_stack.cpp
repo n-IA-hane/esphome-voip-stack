@@ -96,6 +96,9 @@ void VoipStack::on_shutdown() {
 #endif
 #ifdef USE_ESPHOME_VOIP_STACK_SPEAKER
   this->pending_media_start_ = ApplicationMediaStart::NONE;
+#ifdef USE_ESPHOME_VOIP_TONES
+  this->reset_rx_audio_();
+#endif
 #endif
   this->set_audio_devices_active_(false);
 #ifdef USE_ESPHOME_VOIP_STACK_SPEAKER
@@ -690,6 +693,12 @@ void VoipStack::loop() {
   }
 #endif
   bool keep_loop = state != CallState::IDLE;
+#ifdef USE_ESPHOME_VOIP_TONES
+  if (this->terminal_tone_ms_ != 0) {
+    if (millis() - this->terminal_tone_started_ >= this->terminal_tone_ms_) this->stop_terminal_tone_();
+    else keep_loop = true;
+  }
+#endif
 #if defined(USE_ESPHOME_VOIP_STACK_AUDIO_DEBUG) && defined(USE_ESPHOME_VOIP_STACK_MIC)
   keep_loop = keep_loop || (this->audio_debug_ &&
       (this->audio_debug_pcm_.pending.load(std::memory_order_acquire) ||

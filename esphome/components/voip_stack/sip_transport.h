@@ -386,7 +386,10 @@ class SipTransport : public SipPhoneTransport {
   void finish_control_response_(SipClientMethod method, uint16_t status);
   void emit_dialog_status_(SipSignalType type, uint16_t status, std::string call_id,
                            std::string reason = {}, bool terminal_pending = false);
-  void emit_negotiated_media_(SipSignalType type, uint16_t status);
+  void emit_negotiated_media_(SipSignalType type, uint16_t status, bool source_changed = false);
+#ifdef USE_ESPHOME_VOIP_EARLY_MEDIA
+  bool start_early_audio_(const std::string &message, uint32_t src_ip);
+#endif
   bool send_connected_identity_update_();
   std::string build_sdp_capabilities_(uint32_t peer_ip) const;
   std::string build_sdp_offer_();
@@ -827,6 +830,13 @@ class SipTransport : public SipPhoneTransport {
 #endif
   std::atomic<bool> audio_send_enabled_{true};
   std::atomic<bool> audio_receive_enabled_{true};
+#ifdef USE_ESPHOME_VOIP_EARLY_MEDIA
+  // The dialog owns the provisional branch. Only the RTP worker needs the
+  // admission gate and the previous port when a different branch answers.
+  std::string early_audio_tag_;
+  std::atomic<bool> early_audio_running_{false};
+  std::atomic<uint16_t> retired_early_port_{0};
+#endif
   bool audio_zero_connection_{false};
   std::atomic<bool> audio_receive_reset_pending_{false};
   // One validated RTP source may be reacquired after an actual RX resume.

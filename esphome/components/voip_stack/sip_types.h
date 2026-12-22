@@ -190,12 +190,14 @@ enum class SipSignalType : uint8_t {
   MEDIA_INCOMPATIBLE,
   PROTOCOL_ERROR,
   MEDIA_READY,
+  STATUS_PROGRESS,
 };
 
 inline const char *sip_signal_type_name(SipSignalType type) {
   switch (type) {
     case SipSignalType::INVITE: return "INVITE";
     case SipSignalType::STATUS_180_RINGING: return "180";
+    case SipSignalType::STATUS_PROGRESS: return "progress";
     case SipSignalType::STATUS_200_OK: return "200";
     case SipSignalType::CONNECTED_IDENTITY: return "CONNECTED_IDENTITY";
     case SipSignalType::CANCEL: return "CANCEL";
@@ -226,6 +228,9 @@ struct SipSignal {
   // may end UI/media state but must not reset the dialog prematurely.
   bool terminal_transaction_pending{false};
   bool media_source_changed{false};
+  // A provisional SDP answer has admitted receive-only audio. The first
+  // decoded RTP frame, not this notification, proves that audio arrived.
+  bool early_media{false};
   // An offer in our UAS 200 is provisional until its matching ACK answers it.
   bool media_answer_pending{false};
   bool from_registered_account{false};

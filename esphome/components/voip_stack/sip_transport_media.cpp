@@ -515,6 +515,11 @@ bool SipTransport::prepare_media_path_locked_() {
   AudioFormat sink_format;
   RtpAudioPayloads rx_payloads;
   this->get_media_config_(nullptr, &sink_format, nullptr, nullptr, &rx_payloads);
+#ifdef USE_ESPHOME_VOIP_EARLY_MEDIA
+  // The final answer may come from another fork. Prepare the conversion
+  // resources now, but admit only the provisional answer's actual PT map.
+  if (this->early_audio_running_.load(std::memory_order_acquire)) rx_payloads = this->local_offered_rx_payloads_;
+#endif
   if (sink_format.is_valid() &&
       !this->pcm_receive_converter_.prepare(
           configured_decoded_receive_formats(rx_payloads, this->offer_rx_formats_, RTP_AUDIO_RECEIVE_PAYLOAD_BYTES),
@@ -582,9 +587,8 @@ bool SipTransport::prepare_media_path_locked_() {
     }
   }
 #endif
-  // PREPARED owns the bound sockets and dormant codec resources, but the RTP
-  // worker, camera source and renderer direction remain inactive until the
-  // final SIP answer has been sent successfully.
+  // PREPARED owns the sockets and dormant codec resources. A provisional
+  // receive-only commit may start the audio worker before the final answer.
   this->media_lifecycle_phase_.store(MediaLifecyclePhase::PREPARED,
                                       std::memory_order_release);
   VOIP_STARTUP_EVENT(PREPARED);
@@ -611,28 +615,37 @@ bool SipTransport::commit_media_path_locked_() {
   VOIP_STARTUP_EVENT(COMMIT);
   const MediaLifecyclePhase phase =
       this->media_lifecycle_phase_.load(std::memory_order_acquire);
-  if (phase == MediaLifecyclePhase::ACTIVE &&
-      this->rtp_running_.load(std::memory_order_acquire)) {
+  const bool active = phase == MediaLifecyclePhase::ACTIVE && this->rtp_running_.load(std::memory_order_acquire);
+  if (active) {
+#ifdef USE_ESPHOME_VOIP_EARLY_MEDIA
+    // The final answer adopts the worker. Video still needs its first commit.
+    if (!this->media_active_.load(std::memory_order_acquire) ||
+        !this->early_audio_running_.exchange(false, std::memory_order_acq_rel)) return true;
+#else
     return true;
-  }
-  if (phase != MediaLifecyclePhase::PREPARED) {
+#endif
+  } else if (phase != MediaLifecyclePhase::PREPARED) {
     ESP_LOGE(TAG, "Media lifecycle is not prepared");
     return false;
   }
-  if (this->rtp_task_handle_ == nullptr ||
+  if (!active && (this->rtp_task_handle_ == nullptr ||
       this->rtp_task_terminate_.load(std::memory_order_acquire) ||
       !this->rtp_task_quiesced_.load(std::memory_order_acquire) ||
-      this->rtp_socket_ < 0) {
+      this->rtp_socket_ < 0)) {
     ESP_LOGE(TAG, "Prepared RTP resources are unavailable");
     return false;
   }
 
-  this->rtp_task_quiesced_.store(false, std::memory_order_release);
-  this->rtp_running_.store(true, std::memory_order_release);
-  this->media_lifecycle_phase_.store(MediaLifecyclePhase::ACTIVE,
-                                      std::memory_order_release);
-  VOIP_STARTUP_EVENT(NOTIFY);
-  xTaskNotifyGive(this->rtp_task_handle_);
+  if (!active) {
+    this->rtp_task_quiesced_.store(false, std::memory_order_release);
+    this->rtp_running_.store(true, std::memory_order_release);
+    this->media_lifecycle_phase_.store(MediaLifecyclePhase::ACTIVE, std::memory_order_release);
+    VOIP_STARTUP_EVENT(NOTIFY);
+    xTaskNotifyGive(this->rtp_task_handle_);
+#ifdef USE_ESPHOME_VOIP_EARLY_MEDIA
+    if (this->early_audio_running_.load(std::memory_order_acquire)) return true;
+#endif
+  }
 #ifdef USE_ESPHOME_VOIP_STACK_VIDEO
   VOIP_STARTUP_EVENT(VIDEO_BEGIN);
   if (this->video_negotiated_ &&
@@ -689,6 +702,10 @@ void SipTransport::stop_audio_path() {
 
 void SipTransport::request_audio_path_stop_locked_() {
   this->close_media_session_();
+#ifdef USE_ESPHOME_VOIP_EARLY_MEDIA
+  this->early_audio_running_.store(false, std::memory_order_release);
+  this->retired_early_port_.store(0, std::memory_order_release);
+#endif
   const MediaLifecyclePhase phase =
       this->media_lifecycle_phase_.load(std::memory_order_acquire);
   if (phase == MediaLifecyclePhase::CLEANING ||

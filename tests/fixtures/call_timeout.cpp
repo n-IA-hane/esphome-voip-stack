@@ -70,7 +70,7 @@ int main(int argc, char **argv) {
   const auto invite = wire.dial();
   wire.deliver(wire.reply(invite, provisional, "A"));
   app.drain();
-  const CallState progress = provisional == 100 ? CallState::CALLING : CallState::REMOTE_RINGING;
+  const CallState progress = provisional == 180 ? CallState::REMOTE_RINGING : CallState::CALLING;
   assert(app.call_state_ == progress);
   const auto pump = [&](uint32_t elapsed) {
     clock_ms = 100 + elapsed;

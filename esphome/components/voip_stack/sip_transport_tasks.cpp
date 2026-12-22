@@ -482,19 +482,32 @@ void SipTransport::rtp_task_() {
       if (n <= 12 || (buf[0] & 0xC0) != 0x80) {
         continue;
       }
-      if (!this->media_active_.load(std::memory_order_acquire) ||
-          !this->audio_receive_enabled_.load(std::memory_order_acquire)) {
-        continue;
-      }
       const uint32_t proposal_epoch =
           this->media_proposal_epoch_.load(std::memory_order_acquire);
       if ((proposal_epoch & 1U) != 0) continue;
+      const bool confirmed = this->media_active_.load(std::memory_order_acquire);
+      if (!confirmed) {
+#ifdef USE_ESPHOME_VOIP_EARLY_MEDIA
+        if (!this->early_audio_running_.load(std::memory_order_acquire) ||
+            !this->outgoing_invite_pending_.load(std::memory_order_acquire) ||
+            this->cancel_requested_.load(std::memory_order_acquire)) continue;
+#else
+        continue;
+#endif
+      }
+      if (!this->audio_receive_enabled_.load(std::memory_order_acquire)) continue;
       const uint32_t src_ip = ntohl(src.sin_addr.s_addr);
       const uint16_t src_port = ntohs(src.sin_port);
       const uint32_t expected_ip = this->remote_rtp_ip_v4_.load(std::memory_order_acquire);
       if (expected_ip != 0 && src_ip != expected_ip) {
         continue;
       }
+#ifdef USE_ESPHOME_VOIP_EARLY_MEDIA
+      // Do not latch a competing provisional branch or let its late packets
+      // retarget the confirmed call's symmetric RTP destination.
+      if (src_port != this->remote_rtp_port_.load(std::memory_order_acquire) &&
+          (!confirmed || src_port == this->retired_early_port_.load(std::memory_order_acquire))) continue;
+#endif
       const uint8_t csrc_count = buf[0] & 0x0F;
       size_t header = 12u + static_cast<size_t>(csrc_count) * 4u;
       if (static_cast<size_t>(n) <= header) {
@@ -523,7 +536,7 @@ void SipTransport::rtp_task_() {
                             (static_cast<uint32_t>(buf[10]) << 8) |
                             static_cast<uint32_t>(buf[11]);
 #ifdef USE_ESPHOME_VOIP_DTMF
-      if (this->handle_dtmf_packet_(payload, payload_len, buf[1] & 0x7F, ssrc, timestamp,
+      if (confirmed && this->handle_dtmf_packet_(payload, payload_len, buf[1] & 0x7F, ssrc, timestamp,
               src_port, proposal_epoch,
 #ifdef USE_ESPHOME_VOIP_DTMF_EVENTS
               &dtmf_receiver
@@ -678,8 +691,9 @@ void SipTransport::rtp_task_() {
         LockGuard dialog_lock(this->dialog_mutex_);
         signal.call_id = this->call_id_;
         if (!signal.call_id.empty()) {
-          signal.terminal_transaction_pending =
-              this->send_bye_unlocked_(signal.call_id);
+          signal.terminal_transaction_pending = this->outgoing_invite_pending_.load(std::memory_order_acquire)
+              ? this->send_cancel_unlocked_(signal.call_id)
+              : this->send_bye_unlocked_(signal.call_id);
           if (!signal.terminal_transaction_pending)
             this->reset_dialog_();
         }

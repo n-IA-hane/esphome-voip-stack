@@ -407,6 +407,36 @@ with the incoming call. This works without LDAP. The display application
 decides which images to fetch and draw. See [caller image delivery](esphome/components/voip_stack/README.md#caller-image-delivery)
 for the registration requirements, display hooks and URL checks.
 
+### What you hear when calling
+
+You hear a ringing tone when the other phone actually rings (SIP 180).
+If the network plays a recorded announcement first, the phone plays that
+audio instead. A redirect (181), a place in a queue (182) or progress (183)
+alone keeps the call in the calling state. A busy phone (486 or 600) and
+an unavailable service (503) have distinct short tones. Hanging up stops
+the sound. Incoming ringtones have their own settings below.
+
+For Italian tones, add these options to the existing phone configuration.
+
+```yaml
+voip_stack:
+  tone_country: IT
+  on_call_progress:
+    - lambda: |-
+        if (code == 182) ESP_LOGI("phone", "Waiting in the queue");
+```
+
+With a speaker, the default is `ITU`. Choose `AT`, `AU`, `BR`, `CA`, `CH`,
+`CZ`, `DE`, `ES`, `FR`, `GB`, `IT`, `NL`, `PT`, `SA` or `US` for a national
+tone plan. Use `"OFF"` to remove local progress tones from the build.
+Country settings follow the [ITU national tone plans](https://www.itu.int/dms_pub/itu-t/opb/sp/T-SP-OB.955-2010-OAS-R1-PDF-E.pdf).
+They do not change the signaling or the incoming ringtone.
+
+Before answer the phone can listen to one early stream announced with
+compatible SDP in a 180 or 183. All offered receive formats must share a
+speaker output format. Early playback does not transmit microphone audio
+or start video. The final answer selects the media for the call.
+
 ### Distinctive ringtones
 
 Give the front door and the office different sounds. In a VoIP Stack phone
@@ -1096,7 +1126,8 @@ Triggers:
 |---|---|
 | `on_ringing` | Inbound call starts ringing locally; provides `peer`. |
 | `on_calling` | Outbound call enters `CALLING`; provides `peer`. |
-| `on_dest_ringing` | Remote side reports ringing; provides `peer`. |
+| `on_dest_ringing` | The remote side reports ringing (180). Provides `peer`. |
+| `on_call_progress` | The outgoing INVITE receives a provisional response above 100. Provides the numeric SIP `code`. |
 | `on_in_call` | Media is established. Provides `peer`. Use `id(phone).was_auto_answered()` to detect an automatic answer with negotiated microphone transmission, including two-way paging. |
 | `on_video_start` | Negotiated video media becomes active. Audio-only calls do not fire it. |
 | `on_video_end` | Active video media ends or is removed from an established call. |
@@ -1288,6 +1319,7 @@ central JSON `set_contacts` service is a separate supported interface.
 | `static_contacts` | `[]` | YAML dial plan. |
 | `extension` | `""` | Local SIP extension/user part. |
 | `caller_images` | `false` | Advertise caller image support on REGISTER and expose a validated SIP Call-Info photo link to the display. |
+| `tone_country` | `ITU` | Select [local call progress tones](#what-you-hear-when-calling) or `"OFF"`. |
 | `distinctive_ringtones` | `{}` | Map SIP Alert-Info keys to local audio_file IDs for [distinctive ringtones](#distinctive-ringtones). |
 | `paging_auto_answer_peers` | `[]` | Trusted source IPv4 addresses for per-call direct paging; at most 16 retained. |
 | `registration.accounts[].allow_paging_auto_answer` | `false` | Allow per-call paging from that matched manual PBX account. |

@@ -62,6 +62,9 @@
 #include "camera_video_source.h"
 #endif
 #include "sip_types.h"
+#ifdef USE_ESPHOME_VOIP_TONES
+#include "call_progress_tones.h"
+#endif
 #include "transport.h"
 #include "voip_fsm.h"
 #ifdef USE_ESPHOME_VOIP_REGISTRATION
@@ -549,6 +552,12 @@ class VoipStack : public Component {
   Trigger<> *get_video_start_trigger() { return &this->video_start_trigger_; }
   Trigger<> *get_video_end_trigger() { return &this->video_end_trigger_; }
   Trigger<std::string> *get_calling_trigger() { return &this->calling_trigger_; }
+#ifdef USE_ESPHOME_VOIP_PROGRESS_EVENTS
+  Trigger<int> *get_call_progress_trigger() { return &this->call_progress_trigger_; }
+#endif
+#ifdef USE_ESPHOME_VOIP_TONES
+  void set_tone_country(ToneCountry country) { this->tone_country_ = country; }
+#endif
   Trigger<std::string> *get_dest_ringing_trigger() { return &this->dest_ringing_trigger_; }
   Trigger<std::string, std::string, std::string, std::string> *get_incoming_call_trigger() {
     return &this->incoming_call_trigger_;
@@ -963,6 +972,16 @@ class VoipStack : public Component {
   std::atomic<uint32_t> rx_audio_revision_{0};
   // One RX owner phase, tagged by the existing revision (not another epoch).
   std::atomic<uint32_t> rx_playout_state_{0};
+#ifdef USE_ESPHOME_VOIP_TONES
+  ToneCountry tone_country_{ToneCountry::PLAN_ITU};
+  ProgressOscillator progress_oscillator_;
+  std::atomic<uint32_t> audible_rx_revision_{UINT32_MAX};
+  std::atomic<ProgressTone> progress_tone_{ProgressTone::NONE};
+  ProgressTone pending_end_tone_{ProgressTone::NONE};
+  uint32_t terminal_tone_started_{0};
+  uint16_t terminal_tone_ms_{0};
+  void stop_terminal_tone_();
+#endif
   std::atomic<uint32_t> rx_prepare_started_us_{0};
   Component *speaker_feedback_source_{nullptr};
   // One fixed continuation and resolved peer, with no heap/identity copies.
@@ -1241,6 +1260,9 @@ class VoipStack : public Component {
   Trigger<> video_end_trigger_;
   Trigger<std::string> calling_trigger_;
   Trigger<std::string> dest_ringing_trigger_;
+#ifdef USE_ESPHOME_VOIP_PROGRESS_EVENTS
+  Trigger<int> call_progress_trigger_;
+#endif
   Trigger<std::string, std::string, std::string, std::string> incoming_call_trigger_;
   Trigger<std::string, std::string, std::string, std::string> outgoing_call_trigger_;
   Trigger<std::string, std::string, std::string, std::string> bridge_request_trigger_;

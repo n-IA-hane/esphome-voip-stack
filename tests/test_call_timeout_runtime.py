@@ -93,7 +93,7 @@ def call_timeout_binary(tmp_path_factory):
 
 
 @pytest.mark.parametrize("transport", ["udp", "tcp"])
-@pytest.mark.parametrize("status", [100, 180])
+@pytest.mark.parametrize("status", [100, 180, 181, 182, 183])
 @pytest.mark.parametrize("scenario", ["configured-silent", "configured-repeated", "configured-late200", "answer-after32"])
 def test_outgoing_configured_deadline_preserves_sip_completion(call_timeout_binary, transport, status, scenario):
     result = subprocess.run([call_timeout_binary, transport, str(status), scenario],

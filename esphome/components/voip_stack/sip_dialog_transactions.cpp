@@ -63,6 +63,9 @@ void SipTransport::reset_dialog_media_locked_() {
 #endif
   if (!this->refer_context_active_) {
     this->request_audio_path_stop_locked_();
+#ifdef USE_ESPHOME_VOIP_EARLY_MEDIA
+    reset_string(this->early_audio_tag_);
+#endif
 #ifdef USE_ESPHOME_VOIP_STACK_OPUS
     // This dialog has relinquished its media; retained REFER media keeps its constraints.
     this->set_opus_tx_constraints_({});

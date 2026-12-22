@@ -116,7 +116,8 @@ inline BaseType_t xQueueReceive(QueueHandle_t queue,void *value,unsigned){std::l
             "src/resample/art_biquad.cpp", "src/quantization_utils.cpp",
             "src/memory_utils.cpp", "src/dsp/dsps_dotprod_f32_ansi.c",
         ))
-        speaker_flags = ["-DUSE_ESPHOME_VOIP_STACK_SPEAKER", "-I", str(library / "include")]
+        speaker_flags = ["-DUSE_ESPHOME_VOIP_STACK_SPEAKER", "-DUSE_ESPHOME_VOIP_EARLY_MEDIA",
+                         "-I", str(library / "include")]
     binary = tmp_path / "transport-owner"
     built = subprocess.run([
         "g++", "-std=c++20" if speaker else "-std=c++17", "-O0" if video else "-O1", "-g1" if video else "-g", "-pthread", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",

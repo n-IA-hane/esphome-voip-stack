@@ -96,6 +96,9 @@ CONF_ON_VIDEO_END = "on_video_end"
 # FSM triggers
 CONF_ON_CALLING = "on_calling"
 CONF_ON_DEST_RINGING = "on_dest_ringing"
+CONF_ON_CALL_PROGRESS = "on_call_progress"
+CONF_TONE_COUNTRY = "tone_country"
+TONE_COUNTRIES = ("ITU", "IT", "CH", "AT", "DE", "PT", "FR", "NL", "CZ", "BR", "ES", "SA", "US", "CA", "GB", "AU", "OFF")
 CONF_ON_INCOMING_CALL = "on_incoming_call"
 CONF_ON_OUTGOING_CALL = "on_outgoing_call"
 CONF_ON_BRIDGE_REQUEST = "on_bridge_request"
@@ -155,6 +158,7 @@ voip_stack_ns = cg.esphome_ns.namespace("voip_stack")
 VoipStack = voip_stack_ns.class_("VoipStack", cg.Component)
 SipRingtone = voip_stack_ns.struct("SipRingtone")
 TransportType = voip_stack_ns.enum("TransportType", is_class=True)
+ToneCountry = voip_stack_ns.enum("ToneCountry", is_class=True)
 PcmFormat = voip_stack_ns.enum("PcmFormat", is_class=True)
 AudioCodec = voip_stack_ns.enum("AudioCodec", is_class=True)
 EncodedVideoSource = voip_stack_ns.class_("EncodedVideoSource")
@@ -756,6 +760,10 @@ CONFIG_SCHEMA = cv.All(cv.require_esphome_version(2026, 12, 0), ha_integration.p
         cv.Optional(CONF_ON_VIDEO_END): automation.validate_automation(single=True),
         # FSM triggers
         cv.Optional(CONF_ON_CALLING): automation.validate_automation(single=True),
+        cv.Optional(CONF_ON_CALL_PROGRESS): automation.validate_automation(single=True),
+        cv.Optional(CONF_TONE_COUNTRY, default="ITU"): cv.All(
+            lambda value: "OFF" if value is False else value, cv.one_of(*TONE_COUNTRIES, upper=True)
+        ),
         cv.Optional(CONF_ON_DEST_RINGING): automation.validate_automation(single=True),
         cv.Optional(CONF_ON_INCOMING_CALL): automation.validate_automation(single=True),
         cv.Optional(CONF_ON_OUTGOING_CALL): automation.validate_automation(single=True),
@@ -1093,6 +1101,10 @@ async def _add_core_settings(var, config):
 
     if CONF_SPEAKER in config and config[CONF_AUDIO][CONF_RX] is not None:
         cg.add_define("USE_ESPHOME_VOIP_STACK_SPEAKER")
+        cg.add_define("USE_ESPHOME_VOIP_EARLY_MEDIA")
+        if config[CONF_TONE_COUNTRY] != "OFF":
+            cg.add_define("USE_ESPHOME_VOIP_TONES")
+            cg.add(var.set_tone_country(getattr(ToneCountry, f"PLAN_{config[CONF_TONE_COUNTRY]}")))
         spk = await cg.get_variable(config[CONF_SPEAKER])
         cg.add(var.set_speaker(spk))
         if config.get("_master_volume_provider") is not None:
@@ -1327,6 +1339,11 @@ async def _build_voip_automations(var, config):
             var.get_calling_trigger(), [(cg.std_string, "peer")], config[CONF_ON_CALLING]
         )
 
+    if CONF_ON_CALL_PROGRESS in config:
+        cg.add_define("USE_ESPHOME_VOIP_PROGRESS_EVENTS")
+        await automation.build_automation(
+            var.get_call_progress_trigger(), [(cg.int_, "code")], config[CONF_ON_CALL_PROGRESS]
+        )
     if CONF_ON_DEST_RINGING in config:
         await automation.build_automation(
             var.get_dest_ringing_trigger(), [(cg.std_string, "peer")], config[CONF_ON_DEST_RINGING]

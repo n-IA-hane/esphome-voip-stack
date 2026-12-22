@@ -3,18 +3,13 @@
 // Your support helps me maintain this project and build new ones.
 // https://github.com/sponsors/n-IA-hane
 
-#include "sip_transport.h"
+#include "sip_transport_internal.h"
 
 #if defined(USE_ESP32) && defined(USE_ESPHOME_VOIP_SIP_TRANSPORT)
 
-#include "sip_dialog_message.h"
-#include "sip_message.h"
-#include "sip_record.h"
-#include "esphome/core/log.h"
+#include <optional>
 
 namespace esphome::voip_stack {
-
-static const char *const TAG = "voip_stack.sip";
 
 bool SipTransport::handle_response_(const std::string &message, const sockaddr_in &src) {
   const uint32_t src_ip = ntohl(src.sin_addr.s_addr);
@@ -142,10 +137,29 @@ bool SipTransport::handle_response_(const std::string &message, const sockaddr_i
     }
   }
   if (status > 100 && status < 200 && method == "INVITE") {
-    this->emit_dialog_status_(SipSignalType::STATUS_180_RINGING, status, this->call_id_);
+    if (this->cancel_requested_.load(std::memory_order_acquire)) return true;
+#ifdef USE_ESPHOME_VOIP_EARLY_MEDIA
+    if ((status == 180 || status == 183) && this->start_early_audio_(message, src_ip)) {
+      this->emit_negotiated_media_(status == 180 ? SipSignalType::STATUS_180_RINGING : SipSignalType::STATUS_PROGRESS,
+                                   status);
+      return true;
+    }
+#endif
+    if (status == 180)
+      this->emit_dialog_status_(SipSignalType::STATUS_180_RINGING, status, this->call_id_);
+    else
+      this->emit_dialog_status_(SipSignalType::STATUS_PROGRESS, status, this->call_id_);
     return true;
   }
 #ifdef USE_ESPHOME_VOIP_REGISTRATION
+#ifdef USE_ESPHOME_VOIP_EARLY_MEDIA
+  if (method == "INVITE" && (status == 401 || status == 407) &&
+      !this->refer_context_active_ && !this->early_audio_tag_.empty()) {
+    // An authenticated retry is another transaction. Keep the port and
+    // prepared worker, but retire the challenged branch's receive permission.
+    this->audio_receive_enabled_.store(false, std::memory_order_release);
+  }
+#endif
   if ((method == "INVITE" || method == "BYE" || method == "UPDATE") && (status == 401 || status == 407) &&
       this->active_account_ >= 0 && this->retry_authenticated_request_(message, method, status)) return true;
 #endif
@@ -180,6 +194,54 @@ bool SipTransport::handle_response_(const std::string &message, const sockaddr_i
   return true;
 }
 
+#ifdef USE_ESPHOME_VOIP_EARLY_MEDIA
+bool SipTransport::start_early_audio_(const std::string &message, uint32_t src_ip) {
+  // Select a single tagged early dialog for this outgoing offer. A repeated
+  // 1xx or another fork must not replace its RTP source or restart playout.
+  if (this->refer_context_active_ || !this->early_audio_tag_.empty() ||
+      !this->outgoing_invite_pending_.load(std::memory_order_acquire)) return false;
+  auto mime = header_value(message, "Content-Type");
+  mime = trim_copy(mime.substr(0, mime.find(';')));
+  for (auto &ch : mime) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  if (mime != "application/sdp" || !header_value(message, "Require").empty()) return false;
+  auto tag = tag_from_header(header_value(message, "To"));
+  if (tag.empty()) return false;
+  LockGuard media_lock(this->media_lifecycle_mutex_);
+  if (this->media_lifecycle_phase_.load(std::memory_order_acquire) != MediaLifecyclePhase::IDLE ||
+      this->rtp_socket_ < 0 || !this->running_.load(std::memory_order_acquire) ||
+      this->transport_stopping_.load(std::memory_order_acquire)) return false;
+  const auto retained = this->negotiated_media_();
+  NegotiatedMedia early;
+  if (!this->parse_remote_media_(message_body(message), src_ip, true, retained, &early) ||
+      !early.receive || !early.rx.is_valid()) return false;
+
+  // A fork can still answer with any originally offered mapping. Do not
+  // start a provisional decoder if promotion could require replacing a live
+  // converter's output geometry from the signaling task.
+  const auto sink = pcm_playout_format(early.rx, this->offer_rx_formats_);
+  for (uint8_t i = 0; i < this->local_offered_rx_payloads_.count; ++i) {
+    const auto &format = this->local_offered_rx_payloads_.entries[i].format;
+    if (!same_decoded_audio_geometry(sink, pcm_playout_format(format, this->offer_rx_formats_))) return false;
+  }
+  // No early TX, DTMF, camera or confirmed dialog. Reuse the socket bound
+  // before the INVITE and the permanent RTP worker. The final SDP remains
+  // authoritative, including its payloads, video and remote destination.
+  this->commit_audio_config_(disabled_audio_format(), early.rx, 0, early.rx_pt, &early.rx_payloads, false, true);
+  this->remote_rtp_ip_v4_.store(early.audio_ip, std::memory_order_release);
+  this->remote_rtp_port_.store(early.audio_port, std::memory_order_release);
+  this->early_audio_running_.store(true, std::memory_order_release);
+  if (!this->prepare_media_path_locked_() || !this->commit_media_path_locked_()) {
+    this->early_audio_running_.store(false, std::memory_order_release);
+    this->commit_negotiated_media_(retained);
+    // The pre-bound socket belongs to the INVITE even on optional RX failure.
+    this->media_lifecycle_phase_.store(MediaLifecyclePhase::IDLE, std::memory_order_release);
+    return false;
+  }
+  this->early_audio_tag_ = std::move(tag);
+  return true;
+}
+#endif
+
 // The dialog lock is held by the receive path. The 2xx must be acknowledged
 // before publishing media readiness or ending an unusable confirmed dialog.
 bool SipTransport::accept_invite_response_(const std::string &message, uint32_t src_ip, uint16_t status) {
@@ -200,10 +262,42 @@ bool SipTransport::accept_invite_response_(const std::string &message, uint32_t 
   }
   bool media_ok = false;
   bool video_prepared = true;
+  bool source_changed = false;
   {
     LockGuard media_lock(this->media_lifecycle_mutex_);
+#ifdef USE_ESPHOME_VOIP_EARLY_MEDIA
+    // REFER already holds its own proposal epoch. Only an ongoing early
+    // stream needs a fence against a change of branch in the final answer.
+    std::optional<ScopedMediaProposal> proposal;
+    uint32_t old_ip = 0;
+    uint16_t old_port = 0;
+    uint8_t old_pt = 0;
+    AudioFormat old_format;
+    if (!this->early_audio_tag_.empty() && !this->refer_context_active_) {
+      proposal.emplace(this->media_proposal_epoch_);
+      old_ip = this->remote_rtp_ip_v4_.load(std::memory_order_acquire);
+      old_port = this->remote_rtp_port_.load(std::memory_order_acquire);
+      this->get_media_config_(nullptr, &old_format, nullptr, &old_pt);
+    }
+#endif
     media_ok = this->learn_remote_rtp_from_sdp_(
         message_body(message), src_ip, true);
+#ifdef USE_ESPHOME_VOIP_EARLY_MEDIA
+    if (proposal && media_ok) {
+      uint8_t new_pt;
+      AudioFormat new_format;
+      this->get_media_config_(nullptr, &new_format, nullptr, &new_pt);
+      const auto new_port = this->remote_rtp_port_.load(std::memory_order_acquire);
+      const bool same_ip = this->remote_rtp_ip_v4_.load(std::memory_order_acquire) == old_ip;
+      source_changed = this->early_audio_tag_ != this->remote_tag_ || !same_ip || old_port != new_port ||
+                       !(old_format == new_format) || old_pt != new_pt;
+      if (source_changed) {
+        this->reset_rtp_latch_();
+        this->audio_receive_reset_pending_.store(true, std::memory_order_release);
+        if (same_ip && old_port != new_port) this->retired_early_port_.store(old_port, std::memory_order_release);
+      }
+    }
+#endif
 #ifdef USE_ESPHOME_VOIP_STACK_VIDEO
     if (media_ok && !this->refer_context_active_)
       video_prepared = this->prepare_video_session_locked_();
@@ -246,7 +340,7 @@ bool SipTransport::accept_invite_response_(const std::string &message, uint32_t 
     this->destination_ = {identity_route, identity_name};
   }
   const std::string accepted_call_id = this->call_id_;
-  this->emit_negotiated_media_(SipSignalType::STATUS_200_OK, status);
+  this->emit_negotiated_media_(SipSignalType::STATUS_200_OK, status, source_changed);
   if (identity_changed && this->call_id_ == accepted_call_id) {
     SipSignal signal;
     signal.type = SipSignalType::CONNECTED_IDENTITY;
@@ -269,10 +363,12 @@ void SipTransport::emit_dialog_status_(SipSignalType type, uint16_t status, std:
   this->emit_sip_signal_(std::move(signal));
 }
 
-void SipTransport::emit_negotiated_media_(SipSignalType type, uint16_t status) {
+void SipTransport::emit_negotiated_media_(SipSignalType type, uint16_t status, bool source_changed) {
   SipSignal signal;
   signal.type = type;
   signal.status_code = status;
+  signal.media_source_changed = source_changed;
+  signal.early_media = status > 100 && status < 200;
   signal.call_id = this->call_id_;
   this->get_media_config_(&signal.selected_tx_format, &signal.selected_rx_format, nullptr, nullptr);
   this->emit_sip_signal_(std::move(signal));
