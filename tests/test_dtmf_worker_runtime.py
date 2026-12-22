@@ -96,6 +96,8 @@ struct SipTransport {
   assert(n==320);for(unsigned i=0;i<160;++i){uint16_t got;std::memcpy(&got,p+i*2,2);assert(got==uint16_t(seq+i));}audio_seen.push_back(seq);}
  void emit_media_quiesced_(){++quiescent;}
  void emit_sip_signal_(SipSignal){assert(false);}
+ std::atomic<bool> outgoing_invite_pending_{false};
+ bool send_cancel_unlocked_(const std::string&){assert(false);return false;}
  bool send_bye_unlocked_(const std::string&){return false;}
  void reset_dialog_(){call_id_.clear();}
  void close_media_session_();void wake_rtp_task_();void request_audio_path_stop_locked_();void finish_audio_path_stop_();

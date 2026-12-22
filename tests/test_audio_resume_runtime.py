@@ -39,6 +39,8 @@ def resume_source():
      void emit_audio_frame_(const uint8_t*,size_t,uint16_t,uint32_t,bool,uint32_t);
      void rtp_task_();void close_media_session_(){media_active_=false;}
      void finish_audio_path_stop_(){}void emit_media_quiesced_(){++quiescent;}
+     std::atomic<bool> outgoing_invite_pending_{false};
+     bool send_cancel_unlocked_(const std::string&){assert(false);return false;}
      bool send_bye_unlocked_(const std::string&){assert(false);return false;}
      void reset_dialog_(){assert(false);}
      bool dispatch_is_udp_()const{return true;}void wake_sip_task_(){}

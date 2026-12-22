@@ -15,7 +15,8 @@ concurrency:
 jobs:
   contract:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    # Full native builds include sanitized UDP/TCP dialog and early audio fixtures.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:

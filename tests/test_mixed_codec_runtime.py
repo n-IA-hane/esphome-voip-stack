@@ -89,6 +89,8 @@ def mixed_playout_binary(tmp_path_factory):
  void close_media_session_(){media_active_=false;}
  void finish_audio_path_stop_(){assert(false);}
  void emit_media_quiesced_(){}
+ std::atomic<bool> outgoing_invite_pending_{false};
+ bool send_cancel_unlocked_(const std::string&){assert(false);return false;}
  bool send_bye_unlocked_(const std::string&){assert(false);return false;}
  void reset_dialog_(){assert(false);}
  void emit_sip_signal_(SipSignal){assert(false);}
