@@ -81,6 +81,47 @@ bool bounded_text(Reader &reader, uint8_t tag, std::string *text, size_t limit) 
   return true;
 }
 
+uint32_t entry_limit(const Search &search) {
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  if (search.page_size) return search.page_size;
+#endif
+  return search.size_limit;
+}
+
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+constexpr std::string_view PAGED_RESULTS_OID = "1.2.840.113556.1.4.319";
+constexpr size_t MAX_PAGE_COOKIE = 256;
+
+// Controls use the implicit [0] tag. The controlValue is itself an OCTET
+// STRING around a BER sequence. The size estimate never drives allocation.
+bool decode_controls(std::string_view fields, Result &result) {
+  Reader controls(fields);
+  while (!controls.empty()) {
+    std::string_view item, oid, value;
+    if (!controls.field(0x30, &item)) return false;
+    Reader control(item);
+    if (!control.field(0x04, &oid) || oid.empty()) return false;
+    if (oid != PAGED_RESULTS_OID) continue;
+    if (result.operation != 0x65 || result.page_cookie) return false;
+    uint8_t tag;
+    if (!control.next(&tag, &value)) return false;
+    if (tag == 0x01) {
+      if (value.size() != 1 || !control.field(0x04, &value)) return false;
+    } else if (tag != 0x04) return false;
+    if (!control.empty()) return false;
+    Reader wrapped(value);
+    std::string_view sequence, cookie;
+    if (!wrapped.field(0x30, &sequence) || !wrapped.empty()) return false;
+    Reader page(sequence);
+    uint32_t estimate;
+    if (!page.number(0x02, &estimate) || estimate > INT32_MAX || !page.field(0x04, &cookie) ||
+        cookie.size() > MAX_PAGE_COOKIE || !page.empty()) return false;
+    result.page_cookie.emplace(cookie);
+  }
+  return true;
+}
+#endif
+
 bool equal_fold(std::string_view a, std::string_view b) {
   return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](unsigned char x, unsigned char y) {
     return std::tolower(x) == std::tolower(y);
@@ -205,17 +246,33 @@ bool encode_bind(uint32_t id, const std::string &dn, const std::string &password
 
 bool encode_search(uint32_t id, const Search &search, std::string *packet) {
   std::string filter;
+  const auto limit = entry_limit(search);
+  uint32_t wire_limit = search.size_limit;
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  if (search.page_size > 64 || search.page_cookie.size() > MAX_PAGE_COOKIE ||
+      (!search.page_size && !search.page_cookie.empty())) return false;
+  if (search.page_size) wire_limit = 0;
+#endif
   if (packet == nullptr || id == 0 || id > INT32_MAX || search.base_dn.size() > 1024 ||
-      search.scope > 2 || search.size_limit == 0 || search.size_limit > MAX_SEARCH_RESULTS || search.time_limit > 60 ||
+      search.scope > 2 || limit == 0 || limit > MAX_SEARCH_RESULTS || search.time_limit > 60 ||
       search.attributes.size() > 16 || !Filter(search.filter).encode(&filter)) return false;
   std::string attributes;
   for (const auto &attribute : search.attributes) {
     if (attribute.empty() || attribute.size() > 64 || attribute.find_first_of("\r\n\0", 0, 3) != std::string::npos) return false;
     attributes += tlv(0x04, attribute);
   }
-  *packet = message(id, 0x63, tlv(0x04, search.base_dn) + integer(0x0a, search.scope) + integer(0x0a, 0) +
-      integer(0x02, search.size_limit) + integer(0x02, search.time_limit) + tlv(0x01, std::string(1, '\0')) +
-      filter + tlv(0x30, attributes));
+  const auto body = tlv(0x04, search.base_dn) + integer(0x0a, search.scope) + integer(0x0a, 0) +
+      integer(0x02, wire_limit) + integer(0x02, search.time_limit) + tlv(0x01, std::string(1, '\0')) +
+      filter + tlv(0x30, attributes);
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  if (search.page_size) {
+    const auto value = tlv(0x30, integer(0x02, search.page_size) + tlv(0x04, search.page_cookie));
+    const auto control = tlv(0x30, tlv(0x04, PAGED_RESULTS_OID) + "\x01\x01\xff" + tlv(0x04, value));
+    *packet = tlv(0x30, integer(0x02, id) + tlv(0x63, body) + tlv(0xa0, control));
+    return true;
+  }
+#endif
+  *packet = message(id, 0x63, body);
   return true;
 }
 
@@ -229,9 +286,13 @@ bool decode_message(std::string_view packet, Result *result, size_t max_attribut
   Reader message(content);
   Result parsed;
   if (!message.number(0x02, &parsed.message_id) || !message.next(&parsed.operation, &operation)) return false;
-  // Controls are legal on results, but must be well-framed. This client does
-  // not request controls and never interprets referrals or follows URLs.
-  if (!message.empty()) { std::string_view controls; if (!message.field(0xa0, &controls) || !message.empty()) return false; }
+  if (!message.empty()) {
+    std::string_view controls;
+    if (!message.field(0xa0, &controls) || !message.empty()) return false;
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+    if (!decode_controls(controls, parsed)) return false;
+#endif
+  }
   Reader body(operation);
   if (parsed.operation == 0x64) {
     std::string_view attributes;
@@ -297,6 +358,9 @@ bool read_message(phone_client::Stream &stream, std::string *packet, size_t limi
 }
 
 bool Client::bind(const std::string &dn, const std::string &password, uint32_t timeout_ms) {
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  this->page_cookie_.clear();
+#endif
   const uint32_t id = this->next_id_++;
   Result result;
   this->result_code_ = 2;
@@ -308,10 +372,14 @@ bool Client::bind(const std::string &dn, const std::string &password, uint32_t t
 }
 
 bool Client::search(const Search &search, std::vector<Entry> *entries, uint32_t timeout_ms) {
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  this->page_cookie_.clear();
+#endif
   if (entries == nullptr) return false;
-  if (search.size_limit == 0 || search.size_limit > 64) { this->result_code_ = 2; return false; }
+  const auto limit = entry_limit(search);
+  if (limit == 0 || limit > 64) { this->result_code_ = 2; return false; }
   std::vector<Entry> staged;
-  staged.reserve(search.size_limit);
+  staged.reserve(limit);
   if (!this->search_each(search, [&](Entry &&entry) { staged.push_back(std::move(entry)); return true; }, timeout_ms) ||
       this->result_code_ != 0)
     return false;
@@ -320,7 +388,11 @@ bool Client::search(const Search &search, std::vector<Entry> *entries, uint32_t 
 }
 
 bool Client::search_each(const Search &search, const std::function<bool(Entry &&)> &consume, uint32_t timeout_ms) {
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  this->page_cookie_.clear();
+#endif
   if (!consume) return false;
+  const auto limit = entry_limit(search);
   const uint32_t id = this->next_id_++;
   this->result_code_ = 2;
   if (!encode_search(id, search, &this->packet_) || !phone_client::write_all(this->stream_, this->packet_, timeout_ms)) return false;
@@ -331,9 +403,18 @@ bool Client::search_each(const Search &search, const std::function<bool(Entry &&
     Result result;
     if (now >= deadline || !this->receive_(&result, static_cast<uint32_t>(deadline - now)) || result.message_id != id) return false;
     if (result.operation == 0x64) {
-      if (count++ >= search.size_limit) { this->result_code_ = 4; return false; }
+      if (count++ >= limit) { this->result_code_ = 4; return false; }
       if (!consume(std::move(result.entry))) return false;
     } else if (result.operation == 0x65) {
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+      if (search.page_size) {
+        if (result.code) { this->result_code_ = result.code; return false; }
+        if (!result.page_cookie) return false;
+        this->page_cookie_ = std::move(*result.page_cookie);
+        this->result_code_ = 0;
+        return true;
+      }
+#endif
       this->result_code_ = result.code;
       return result.code == 0 || (result.code == 4 && count != 0);
     } else return false;
@@ -341,6 +422,9 @@ bool Client::search_each(const Search &search, const std::function<bool(Entry &&
 }
 
 void Client::unbind(uint32_t timeout_ms) {
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  this->page_cookie_.clear();
+#endif
   phone_client::write_all(this->stream_, encode_unbind(this->next_id_++), timeout_ms);
 }
 

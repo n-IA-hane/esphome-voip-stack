@@ -5,12 +5,19 @@
 
 #pragma once
 
+#if defined(USE_ESP32) && __has_include("esphome/core/defines.h")
+#include "esphome/core/defines.h"
+#endif
+
 #include "esphome/components/phone_client/net_stream.h"
 #include <cstdint>
 #include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+#include <optional>
+#endif
 
 namespace esphome::ldap_directory {
 
@@ -35,12 +42,20 @@ struct Search {
   uint32_t size_limit{64};
   uint32_t time_limit{3};
   uint8_t scope{2};
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  // RFC 2696. A positive page size replaces size_limit for this one request.
+  uint32_t page_size{0};
+  std::string page_cookie;
+#endif
 };
 struct Result {
   uint32_t message_id{0};
   uint8_t operation{0};
   uint32_t code{0};
   Entry entry;
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  std::optional<std::string> page_cookie;
+#endif
 };
 
 std::string escape_dn_value(const std::string &value);
@@ -67,12 +82,20 @@ class Client {
   bool search_each(const Search &search, const std::function<bool(Entry &&)> &consume, uint32_t timeout_ms);
   void unbind(uint32_t timeout_ms);
   uint32_t result_code() const { return this->result_code_; }
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  // Copy this opaque value into the next Search. Empty after the last page
+  // or any failure. A paged search never accepts a partial result as success.
+  const std::string &page_cookie() const { return this->page_cookie_; }
+#endif
 
  protected:
   phone_client::Stream &stream_;
   size_t max_packet_;
   uint32_t next_id_{1}, result_code_{0};
   std::string packet_;
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  std::string page_cookie_;
+#endif
   char *receive_buffer_{nullptr};
   bool receive_(Result *result, uint32_t timeout_ms);
 };

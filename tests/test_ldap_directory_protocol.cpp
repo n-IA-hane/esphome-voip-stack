@@ -3,6 +3,7 @@
 #include <cassert>
 #include <algorithm>
 #include <iostream>
+#include <iterator>
 #include <random>
 
 using namespace esphome::ldap_directory;
@@ -27,6 +28,40 @@ class Fragmented : public Stream {
 int main(int argc, char **argv) {
   assert(argc >= 2);
   const std::string mode = argv[1];
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  if (mode == "pages") {
+    assert(argc == 7);
+    Fragmented wire;
+    wire.input.assign(std::istreambuf_iterator<char>(std::cin), {});
+    Client client(wire);
+    char buffer[8192];
+    if (std::string(argv[2]) == "fixed") client.set_receive_buffer(buffer, sizeof(buffer));
+    Search search;
+    // Both an explicit size limit and zero must issue a paged wire limit of zero.
+    search.size_limit = std::string(argv[2]) == "fixed" ? 1 : 0;
+    search.page_size = std::stoul(argv[3]);
+    const std::string scenario = argv[4];
+    size_t count = 0;
+    bool ok = false;
+    do {
+      search.page_cookie = client.page_cookie();
+      if (!search.page_cookie.empty() && scenario == "invalid") search.page_cookie.append(257, 'x');
+      ok = client.search_each(search, [&](Entry &&entry) {
+        assert(client.page_cookie().empty() && !entry.dn.empty());
+        ++count;
+        return scenario != "cancel" || search.page_cookie.empty();
+      }, 3000);
+      if (!ok) break;
+      assert(client.result_code() == 0);
+    } while (!client.page_cookie().empty());
+    assert(client.page_cookie().empty());
+    assert(ok == (scenario == "ok"));
+    assert(count == std::stoul(argv[5]));
+    assert(client.result_code() == std::stoul(argv[6]));
+    std::cout << wire.output;
+    return 0;
+  }
+#endif
   if (mode == "filter") {
     assert(argc == 3);
     Search search; search.base_dn = "ou=phonebook,dc=voip"; search.filter = argv[2];
