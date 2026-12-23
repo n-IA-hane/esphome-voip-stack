@@ -119,7 +119,9 @@ jobs:
           repository: n-IA-hane/esphome-intercom
           ref: 8576d7a64554f7a47c6ed871b610d7b11db5da0f
           path: .test-deps/esphome-intercom
-          sparse-checkout: esphome/components/mipi_dsi
+          sparse-checkout: |
+            esphome/components/mipi_dsi
+            tests/media_corpus
           persist-credentials: false
 
       - name: Verify MIPI display contract dependency
@@ -129,8 +131,23 @@ jobs:
           test -f .test-deps/esphome-intercom/esphome/components/mipi_dsi/display.py
           test -f .test-deps/esphome-intercom/esphome/components/mipi_dsi/mipi_dsi.h
 
+      - name: Prepare the portable JPEG decoder and shared media fixtures
+        run: |
+          test -f .test-deps/esphome-intercom/tests/media_corpus/ledger.json
+          test -f .test-deps/esphome-audio-stack/esphome/components/esp_audio_stack/tx_nsnet.h
+          test -f .test-deps/esphome-video-renderer/esphome/components/esp_video_renderer/esp_video_renderer.cpp
+          curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 \
+            https://components-file.espressif.com/components/espressif/esp_jpeg/1.3.2/espressif__esp_jpeg-v1.3.2.zip \
+            -o .test-deps/esp_jpeg.zip
+          echo "a90782a04062b5803275443b6598c4475bca2f215482e8d401ea58c9ff1ede65  .test-deps/esp_jpeg.zip" | sha256sum --check
+          python -m zipfile -e .test-deps/esp_jpeg.zip .test-deps/esp_jpeg
+
       - name: Run ${{ matrix.audio_contract }} contract tests
         env:
+          VOIP_MEDIA_CORPUS: ${{ github.workspace }}/.test-deps/esphome-intercom/tests/media_corpus
+          AUDIO_STACK_REPO: ${{ github.workspace }}/.test-deps/esphome-audio-stack
+          ESP_JPEG_SOURCE: ${{ github.workspace }}/.test-deps/esp_jpeg
+          ESP_VIDEO_RENDERER_SOURCE: ${{ github.workspace }}/.test-deps/esphome-video-renderer
           ESP_AUDIO_LIBS_SOURCE: ${{ github.workspace }}/.test-deps/esp-audio-libs
           VIDEO_RENDERER_SOURCE: ${{ github.workspace }}/.test-deps/esphome-video-renderer
           ESP_AUDIO_STACK_SOURCE: ${{ github.workspace }}/.test-deps/esphome-audio-stack

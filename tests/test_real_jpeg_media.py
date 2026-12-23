@@ -78,6 +78,10 @@ def real_jpeg_binary(tmp_path_factory, request):
     implementation = (renderer / "esp_video_renderer.cpp").read_text()
     workspace = implementation[implementation.index("#if !CONFIG_JD_USE_ROM"):implementation.index("static void update_max(")]
     decode = method(implementation, "bool EspVideoRenderer::decode_(")
+    # The current renderer factors the portable decoder out of the entry
+    # point that selects the optional S3 path. Compile its real fallback too.
+    if "this->decode_standard_(" in decode:
+        decode += "\n" + method(implementation, "bool EspVideoRenderer::decode_standard_(")
     update = method(implementation, "static void update_max(")
     cpp = temporary / "media.cpp"
     cpp.write_text(r'''
@@ -111,6 +115,7 @@ struct EspVideoRenderer {
  alignas(16) uint8_t decoder_workspace_[JPEG_WORKSPACE_BYTES];
  std::atomic<uint32_t>decode_errors_{0},decoded_{0},decode_max_us_{0};
  bool decode_(int,int);
+ bool decode_standard_(const Input &, Surface &, const JpegDecodePlan &);
 };
 @DECODE@
 }
