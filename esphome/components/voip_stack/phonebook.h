@@ -90,6 +90,11 @@ struct ContactEntry {
   ContactOrigin origin{ContactOrigin::MANUAL};
   ContactKind kind{ContactKind::UNKNOWN};
   bool auto_blf{false};
+#ifdef USE_LDAP_DIRECTORY_QUICK_DIAL
+  // Fits before the next aligned string. Zero keeps the existing display order.
+  uint8_t quick_dial_position{0};
+  uint8_t quick_dial_order() const { return this->quick_dial_position ? this->quick_dial_position : UINT8_MAX; }
+#endif
 #ifdef USE_ESPHOME_VOIP_CONTACT_METADATA
   ContactText id;
   ContactText account_id;
@@ -323,9 +328,18 @@ class Phonebook {
     if (info != nullptr) *info = {};
     for (size_t i = 0; i < count; ++i) {
       if (!valid_entry_(entries[i])) return DirectoryCommitResult::INVALID;
-      for (size_t j = 0; j < i; ++j)
-        if (same_identity_(entries[j], entries[i]))
-          return DirectoryCommitResult::INVALID;
+      for (size_t j = 0; j < i; ++j) {
+        const auto &a = entries[j], &b = entries[i];
+        if (!same_identity_(a, b)) continue;
+#ifdef USE_LDAP_DIRECTORY_QUICK_DIAL
+        // Two selected people can share one office number. Only their
+        // distinct public IDs select them. A route alone remains ambiguous.
+        if (a.quick_dial_position && b.quick_dial_position && a.quick_dial_position != b.quick_dial_position &&
+            a.kind == ContactKind::CONTACT && b.kind == ContactKind::CONTACT && !a.auto_blf && !b.auto_blf &&
+            a.stable_id() != b.stable_id()) continue;
+#endif
+        return DirectoryCommitResult::INVALID;
+      }
     }
     const auto retained = [source, provider](const ContactEntry &entry) {
       (void) provider;
@@ -458,6 +472,10 @@ class Phonebook {
       return left.size() == right.size() ? 0 : left.size() < right.size() ? -1 : 1;
     };
     std::sort(this->entries_.begin(), this->entries_.end(), [&](const ContactEntry &left, const ContactEntry &right) {
+#ifdef USE_LDAP_DIRECTORY_QUICK_DIAL
+      if (left.quick_dial_position != right.quick_dial_position)
+        return left.quick_dial_order() < right.quick_dial_order();
+#endif
       const int name = compare_name(left.name, right.name);
       if (name != 0) return name < 0;
       const auto username = [](const ContactEntry &entry) {
@@ -673,6 +691,9 @@ class Phonebook {
       existing.number = incoming.number;
       existing.kind = incoming.kind;
       existing.origin = incoming.origin;
+#ifdef USE_LDAP_DIRECTORY_QUICK_DIAL
+      existing.quick_dial_position = incoming.quick_dial_position;
+#endif
 #ifdef USE_ESPHOME_VOIP_CONTACT_METADATA
       existing.auto_blf = incoming.auto_blf;
       existing.account_id = incoming.account_id;
@@ -701,6 +722,9 @@ class Phonebook {
   static bool same_entry_(const ContactEntry &a, const ContactEntry &b) {
     return a.name == b.name && a.route == b.route && a.ip == b.ip && a.number == b.number &&
            a.kind == b.kind && a.auto_blf == b.auto_blf &&
+#ifdef USE_LDAP_DIRECTORY_QUICK_DIAL
+           a.quick_dial_position == b.quick_dial_position &&
+#endif
 #ifdef USE_ESPHOME_VOIP_CONTACT_METADATA
            a.id == b.id && a.account_id == b.account_id &&
 #endif

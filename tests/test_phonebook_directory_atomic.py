@@ -59,12 +59,31 @@ int main(){
  assert(book.add_entry(updated)==AddResult::Noop);
  auto invalid_metadata=updated;invalid_metadata.id="bad\nname";assert(book.add_entry(invalid_metadata)==AddResult::Rejected);
  assert(book.find_id("alias"));
+#ifdef USE_LDAP_DIRECTORY_QUICK_DIAL
+ auto first=row("first","Office A","sip:123@office.example");
+ first.kind=ContactKind::CONTACT;first.quick_dial_position=1;first.account_id="ha";
+ auto other_key=first;other_key.id="second";other_key.quick_dial_position=2;
+ assert(book.replace_directory(&ldap,{first,other_key})==DirectoryCommitResult::APPLIED);
+ assert(book.find_id("first","ha")&&book.find_id("second","ha")&&!book.find_id(first.route,"ha"));
+ auto collision=other_key;collision.id=first.id;
+ assert(book.replace_directory(&ldap,{first,collision})==DirectoryCommitResult::INVALID);
+ collision=other_key;collision.quick_dial_position=0;
+ assert(book.replace_directory(&ldap,{first,collision})==DirectoryCommitResult::INVALID);
+ collision=other_key;collision.kind=ContactKind::SIP_ACCOUNT;
+ assert(book.replace_directory(&ldap,{first,collision})==DirectoryCommitResult::INVALID);
+ assert(book.replace_directory(&ldap,{})==DirectoryCommitResult::APPLIED);
+ auto local=row("local","Saved office","sip:123@office.example");
+ assert(book.add_entry(local)==AddResult::Added);
+ assert(book.replace_directory(&ldap,{first,other_key})==DirectoryCommitResult::UNCHANGED);
+ assert(!book.find_id("first","ha")&&!book.find_id("second","ha")&&book.find_id("local"));
+#endif
 }
 ''')
     binary = tmp_path / "atomic"
     built = subprocess.run(["g++", "-std=c++17", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
         "-fsanitize=address,undefined", "-fno-pie", "-no-pie", "-DUSE_ESP32", "-DUSE_ESPHOME_VOIP_DIRECTORY",
-        "-DUSE_ESPHOME_VOIP_CONTACT_METADATA", "-I", str(ROOT), str(source), "-o", str(binary)],
+        "-DUSE_ESPHOME_VOIP_CONTACT_METADATA", "-DUSE_LDAP_DIRECTORY_QUICK_DIAL",
+        "-I", str(ROOT), str(source), "-o", str(binary)],
         capture_output=True, text=True, timeout=30)
     assert built.returncode == 0, built.stderr
     result = subprocess.run([binary], capture_output=True, text=True, timeout=5)

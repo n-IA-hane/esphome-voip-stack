@@ -86,6 +86,7 @@ class LdapDirectory : public phone_client::WorkerComponent
   // The main loop borrows the existing LDAP stage until navigation or refresh.
   // Only the worker touches the connection and the opaque paging cookie.
   bool browse_enabled_{false}, browsing_{false}, browse_busy_{false}, browse_error_{false}, browse_more_{false};
+  bool browse_idle_{false};
   size_t browse_count_{0};
   uint32_t browse_page_{0}, browse_serial_{0};
   std::string browse_scope_;

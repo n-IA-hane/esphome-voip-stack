@@ -15,7 +15,7 @@ def build_browser(folder):
     headers = {
         "esphome/core/defines.h": "",
         "esphome/core/log.h": "#define ESP_LOGW(...) ((void)0)\n#define ESP_LOGCONFIG(...) ((void)0)",
-        "esphome/core/hal.h": "inline uint32_t millis(){return 100;}",
+        "esphome/core/hal.h": "#pragma once\ninline uint32_t now_ms=100; inline uint32_t millis(){return now_ms;}",
         "esp_heap_caps.h": "#define heap_caps_free(p) free(p)",
         "esphome/core/automation.h": """
 namespace esphome {
@@ -28,13 +28,23 @@ template<class T>struct Parented{T *parent_;};
 #pragma once
 #include "esphome/components/phone_client/net_stream.h"
 #include <cstdlib>
+#include <functional>
 namespace esphome {
 namespace setup_priority {constexpr float AFTER_CONNECTION=100;}
 struct Component{
  virtual void setup(){} virtual void loop(){} virtual void dump_config(){} virtual float get_setup_priority() const{return 0;}
  void mark_failed(){} bool is_failed() const{return false;} void disable_loop(){}
- template<class F> void set_timeout(const char*,uint32_t,F){}
- void status_set_warning(){} void status_clear_warning(){} void cancel_timeout(const char*){}
+ uint32_t refresh_delay=0;
+ std::function<void()> browse_timer;
+ template<class F> void set_timeout(const char* name,uint32_t delay,F fire){
+  if(std::string_view(name)=="refresh")refresh_delay=delay;
+  else if(std::string_view(name)=="browse")browse_timer=fire;
+ }
+ void status_set_warning(){} void status_clear_warning(){}
+ void cancel_timeout(const char* name){
+  if(std::string_view(name)=="refresh")refresh_delay=0;
+  else if(std::string_view(name)=="browse")browse_timer={};
+ }
 };
 namespace phone_client {
 struct WorkerComponent:Component{
@@ -56,27 +66,29 @@ struct Config {
  std::string address_of_record()const{return "sip:"+username+"@127.0.0.1";}
 };
 struct SipAccountSnapshot{Config config;uint32_t revision=1;bool registered=true;};
-enum class CallState {IDLE, IN_CALL};
-inline bool is_managed_account_id(std::string_view id){return id=="ha"||id=="ha2";}
+enum class CallState {IDLE, CALLING, IN_CALL};
+inline bool is_managed_account_id(std::string_view id){return id=="ha"||id=="ha:2";}
 struct VoipStack {
  std::string line="ha",dialed,used;
- bool idle=true;unsigned commits=0;size_t saved=0;
+ bool idle=true;unsigned commits=0;Phonebook book;
  std::function<void(const std::string&)> change;
  std::function<void(CallState)> state;
  template<class F>void add_on_account_changed_callback(F f){change=f;}
  template<class F>void add_on_state_callback(F f){state=f;}
  bool is_idle()const{return idle;} bool is_registered(const std::string& id)const{return id==line;}
- std::string managed_directory_line()const{return line;}
+ std::string managed_directory_line()const{return line=="direct"?"ha":line;}
  void start_call_on_line(const std::string& target,const std::string& from,bool,bool){dialed=target;used=from;}
  bool get_account_snapshot(const std::string& id,SipAccountSnapshot* out){
-   if(id!=line)return false;
+   if(id!=managed_directory_line())return false;
    out->config.username=id=="ha"?"alex":"sam";return true;
  }
- DirectoryCommitResult commit_contact_directory(const void*,ContactEntry*,size_t count,const std::string&,DirectoryCommitInfo*){
-   ++commits;saved=count;return DirectoryCommitResult::APPLIED;
+ DirectoryCommitResult commit_contact_directory(const void* owner,ContactEntry* rows,size_t count,const std::string&,DirectoryCommitInfo* info){
+   auto result=book.replace_directory(owner,rows,count,info);
+   if(result==DirectoryCommitResult::APPLIED){++commits;book.sort_by_name();}
+   return result;
  }
- DirectoryCommitResult commit_contact_directory(const void*,std::vector<ContactEntry> entries,const std::string&){
-   ++commits;saved=entries.size();return DirectoryCommitResult::APPLIED;
+ DirectoryCommitResult commit_contact_directory(const void* owner,std::vector<ContactEntry> entries,const std::string& account){
+   return commit_contact_directory(owner,entries.data(),entries.size(),account,nullptr);
  }
 };
 }
@@ -92,6 +104,7 @@ struct VoipStack {
         "g++", "-std=c++17", "-g", "-O1", "-fsanitize=address,undefined", "-no-pie",
         "-DUSE_ESP32", "-DUSE_ESPHOME_VOIP_DIRECTORY", "-DUSE_ESPHOME_VOIP_CONTACT_METADATA",
         "-DUSE_ESPHOME_VOIP_REGISTRATION", "-DUSE_LDAP_DIRECTORY_MANAGED_LINES", "-DUSE_LDAP_DIRECTORY_BROWSE",
+        "-DUSE_LDAP_DIRECTORY_QUICK_DIAL",
         "-I", str(folder), "-I", str(ROOT), str(ROOT / "tests/ldap_browse_owner.cpp"),
         str(directory / "ldap_directory.cpp"), str(directory / "directory_contact.cpp"),
         str(directory / "ldap_protocol.cpp"), str(ROOT / "esphome/components/phone_client/net_stream.cpp"),
@@ -115,6 +128,7 @@ def answer_page(stream, uid, start, pages):
         packet = message(stream)
         mid = packet["messageID"]
         assert int(packet["protocolOp"]["searchRequest"]["sizeLimit"]) == 0
+        assert "voipQuickDialPosition" not in map(str, packet["protocolOp"]["searchRequest"]["attributes"])
         request, rest = decode(bytes(packet["controls"][0]["controlValue"]), asn1Spec=RealSearchControlValue())
         assert not rest and int(request["size"]) == 4 and bytes(request["cookie"]) == cookie
         done, _ = decode(response(mid, "searchResDone"), asn1Spec=LDAPMessage())
@@ -127,6 +141,46 @@ def answer_page(stream, uid, start, pages):
         stream.sendall(block + encode(done))
 
 
+def answer_quick(stream, uid, positions):
+    from ldap3 import SUBTREE, DEREF_NEVER
+    from ldap3.operation.search import search_operation
+    from ldap3.protocol.rfc4511 import LDAPMessage
+    from pyasn1.codec.ber.decoder import decode
+    from pyasn1.codec.ber.encoder import encode
+
+    packet = message(stream)
+    assert str(packet["protocolOp"]["bindRequest"]["name"]) == f"uid={uid},ou=espbooks,dc=test"
+    stream.sendall(response(packet["messageID"], "bindResponse", code=49 if positions is None else 0))
+    if positions is None:
+        return
+    # ldap3's decoder cannot read the nested OR filter. Compare its independent encoder.
+    mid = int(packet["messageID"]) + 1
+    request = LDAPMessage()
+    request["messageID"] = mid
+    request["protocolOp"]["searchRequest"] = search_operation(
+        "dc=test", "(|(telephoneNumber=*)(labeledURI=*))", SUBTREE, DEREF_NEVER,
+        ["uid", "cn", "displayName", "telephoneNumber", "labeledURI", "ou", "voipQuickDialPosition"],
+        256, 3, False, False, True)
+    expected = encode(request)
+    with stream.makefile("rb") as reader:
+        assert reader.read(len(expected)) == expected
+    for row, position in enumerate(positions):
+        record, _ = decode(response(mid, "searchResEntry", row=row), asn1Spec=LDAPMessage())
+        attrs = record["protocolOp"]["searchResEntry"]["attributes"]
+        if row == 1:
+            attrs[0]["vals"][0] = "phone-001"
+            attrs[4]["vals"][0] = "sip_account"
+        else:
+            number = "+39005" if row == 4 else f"+3900{row}"
+            attrs[2]["vals"][0] = number
+            attrs[3]["vals"][0] = f"sip:{number}@pbx.example.test"
+        if position:
+            attrs[5]["type"] = "voipquickdialposition"
+            attrs[5]["vals"][0] = str(position)
+        stream.sendall(encode(record))
+    stream.sendall(response(mid, "searchResDone"))
+
+
 def test_scrolling_keeps_quick_contacts_and_rejects_stale_pages(tmp_path):
     binary = build_browser(tmp_path)
     with socket.socket() as listener, ThreadPoolExecutor(max_workers=1) as executor:
@@ -135,11 +189,16 @@ def test_scrolling_keeps_quick_contacts_and_rejects_stale_pages(tmp_path):
         listener.settimeout(4)
 
         def peer():
-            for uid, start, pages in (("alex", 0, 2), ("alex", 0, 1), ("sam", 10, 1)):
+            for uid, start, pages in (("alex", [0, 2, 65, 64, 3, 1], 0), ("alex", [0, 1, 65, 64, 3, 2], 0),
+                                      ("alex", 0, 2), ("alex", 0, 1), ("sam", None, 0), ("sam", [2, 1], 0),
+                                      ("sam", 10, 1), ("sam", 10, 1), ("alex", [0, 0], 0)):
                 stream, _ = listener.accept()
                 with stream:
                     stream.settimeout(4)
-                    answer_page(stream, uid, start, pages)
+                    if pages:
+                        answer_page(stream, uid, start, pages)
+                    else:
+                        answer_quick(stream, uid, start)
                     while stream.recv(256):
                         pass
 

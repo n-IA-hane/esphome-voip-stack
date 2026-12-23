@@ -200,6 +200,7 @@ async def to_code(config):
         cg.add_define("USE_LDAP_DIRECTORY_API")
     if config["managed_by_ha"]:
         cg.add_define("USE_LDAP_DIRECTORY_MANAGED_LINES")
+        cg.add_define("USE_LDAP_DIRECTORY_QUICK_DIAL")
     if config["browse"]:
         cg.add_define("USE_LDAP_DIRECTORY_BROWSE")
     if config["contact_photos"]:

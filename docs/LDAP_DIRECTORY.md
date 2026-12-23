@@ -49,7 +49,7 @@ explicit external credentials. YAML automation can call `ldap_directory.refresh`
 
 A successful search is staged off the main loop and published atomically after
 its terminal result. The worker streams at most 256 entries and retains a
-deterministic prefix by public contact identity, bounded by `max_entries`
+deterministic prefix, bounded by `max_entries`
 (default 64). The canonical phonebook has 64 total slots, including manual
 contacts, which take precedence. Excess directory rows are omitted whole;
 identity and SIP routes are never shortened to fit.
@@ -168,13 +168,33 @@ Protocol references: [RFC 4511](https://www.rfc-editor.org/rfc/rfc4511),
 
 ## Quick dial and browsing on a managed display
 
+Select quick dials for each SIP account in Home Assistant. For example, put
+Reception first on the office line and the front door first on the home line.
+The phone keeps one active list. Changing managed lines on the same PBX clears
+the previous account's directory entries before the next LDAP bind. If that
+bind fails, the previous line's entries stay hidden. Local contacts remain
+available. Returning to direct dialing restores the primary HA directory.
+
+The managed quick dial search requests the optional `voipQuickDialPosition`
+attribute. Positions 1 through 64 take priority in the existing staging buffer
+and in the phonebook. The server may reserve space for local contacts. If the
+phone has a smaller limit, the first available positions take priority.
+Without the attribute the phone retains entries by public identity and keeps
+the existing display order. A successful empty list removes only this
+provider's entries. External LDAP servers keep their existing search.
+
+Two selected external contacts can share a number when their public IDs and
+positions differ. Select them by ID and account. A shared SIP address alone
+cannot identify either person. Only SIP accounts qualify for automatic BLF
+in the managed directory. An external contact stays a contact even when
+its only address is a SIP URI.
+
 Set `browse: true` in a managed `ldap_directory` to enable the display
 browser. Use `on_browse_change` to refresh the list on the main loop.
 The default is off. Display packages can use `browse: auto` to enable it
 only when Home Assistant manages the LDAP connection. External providers
 keep the existing local list and their own directory configuration.
-Managed line changes on the same PBX refresh the shortcuts with that
-line's credentials. An old page cannot be used after switching accounts.
+An old page cannot be used after switching accounts.
 
 The display uses `browse_open()`, `browse_next()`, `browse_previous()` and
 `browse_close()`. While browsing, read `browse_count()` and
@@ -190,3 +210,5 @@ connection and cursor. Going back opens a new search and replays earlier
 pages without retaining them. The browser closes after 45 seconds without
 navigation, on a call, or when the directory is refreshed. Paging must
 be supported by the server. An error leaves the quick dial book intact.
+Closing a page restores the remaining quick dial refresh interval. An
+interrupted or overdue refresh resumes immediately.

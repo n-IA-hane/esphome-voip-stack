@@ -56,7 +56,8 @@ void LdapDirectory::setup() {
   if (!this->account_id_.empty()) {
     this->parent_->add_on_account_changed_callback([this](const std::string &id) {
 #ifdef USE_LDAP_DIRECTORY_MANAGED_LINES
-      if (this->managed_by_ha_ && voip_stack::is_managed_account_id(id)) {
+      // Leaving a secondary line for direct dialing also restores the HA book.
+      if (this->managed_by_ha_ && (voip_stack::is_managed_account_id(id) || this->config_.line != "ha")) {
         this->account_changed_();
         return;
       }
@@ -67,10 +68,16 @@ void LdapDirectory::setup() {
   }
 #endif
 #ifdef USE_LDAP_DIRECTORY_BROWSE
-  if (this->browse_enabled_) this->parent_->add_on_state_callback([this](voip_stack::CallState) {
-    if (!this->parent_->is_idle() && this->browsing_) this->browse_close();
-    else this->browse_change_.trigger();
-  });
+  if (this->browse_enabled_) {
+    this->browse_idle_ = this->parent_->is_idle();
+    this->parent_->add_on_state_callback([this](voip_stack::CallState state) {
+      const bool idle = state == voip_stack::CallState::IDLE;
+      if (this->browse_idle_ == idle) return;
+      this->browse_idle_ = idle;
+      if (!idle && this->browsing_) this->browse_close();
+      else if (this->enabled_ && this->account_loaded_) this->browse_change_.trigger();
+    });
+  }
 #endif
   this->ready_ = true;
   this->refresh();
@@ -229,6 +236,9 @@ void LdapDirectory::request_page_(uint32_t page) {
 void LdapDirectory::leave_page_() {
   if (!this->browsing_) return;
   this->cancel_timeout("browse");
+  // A published page belongs to the main loop. Release its strings even
+  // when a fresh quick dial book lets the worker sleep until the next timer.
+  if (!this->browse_busy_) this->reset_stage_();
   this->browsing_ = this->browse_busy_ = this->browse_error_ = this->browse_more_ = false;
   this->browse_count_ = this->browse_page_ = 0;
   this->browse_scope_.clear();
@@ -249,7 +259,15 @@ void LdapDirectory::browse_next() {
 void LdapDirectory::browse_close() {
   if (!this->browsing_) return;
   this->leave_page_();
-  this->refresh();
+  // Navigation borrows the refresh timer and stage, never the committed book.
+  // Resume an interrupted refresh or restore the original freshness deadline.
+  const uint32_t elapsed = millis() - this->last_success_;
+  const std::string_view status(this->status_);
+  if ((status == "ready" || status == "truncated") && elapsed < this->refresh_ms_) {
+    this->Component::set_timeout("refresh", this->refresh_ms_ - elapsed, [this]() { this->refresh(); });
+  } else {
+    this->refresh();
+  }
 }
 
 void LdapDirectory::browse_call(std::string_view id, std::string_view scope) {
@@ -409,6 +427,9 @@ void LdapDirectory::worker_run_() {
     ok = client.bind(dn, cfg.password, this->timeout_ms_) && generation == this->generation_.load();
     Search search;
     search.base_dn = cfg.base_dn; search.filter = cfg.filter; search.size_limit = MAX_SEARCH_RESULTS;
+#ifdef USE_LDAP_DIRECTORY_QUICK_DIAL
+    if (this->managed_by_ha_) search.attributes.emplace_back("voipQuickDialPosition");
+#endif
 #ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
     search.attributes.emplace_back("businessCategory");
 #endif
@@ -427,6 +448,9 @@ void LdapDirectory::worker_run_() {
       contact.id = std::move(mapped.id); contact.name = std::move(mapped.name);
       contact.number = std::move(mapped.number);
       contact.route = mapped.uri.empty() ? std::move(mapped.user) : std::move(mapped.uri);
+#ifdef USE_LDAP_DIRECTORY_QUICK_DIAL
+      if (this->managed_by_ha_) contact.quick_dial_position = entry.quick_dial_position();
+#endif
       // Do not spend a bounded stage slot on our own account. Commit also
       // verifies the current account identity when the main loop consumes it.
       if (voip_stack::sip_matches_aor(own, contact.route)) return true;
@@ -443,8 +467,7 @@ void LdapDirectory::worker_run_() {
 #ifdef USE_ESPHOME_VOIP_CONTACT_METADATA
       // Only HA's managed directory defines these as non-endpoint resources.
       // An external LDAP server can use the same OU names for real SIP phones.
-      contact.auto_blf = !this->managed_by_ha_ ||
-          (kind != "contact" && kind != "group" && kind != "automation" && kind != "service");
+      contact.auto_blf = !this->managed_by_ha_ || kind == "sip_account" || kind == "esphome" || kind == "browser";
 #endif
 #ifdef USE_LDAP_DIRECTORY_MANAGED_LINES
       contact.account_id = cfg.line;
@@ -477,6 +500,10 @@ void LdapDirectory::stage_contact_(voip_stack::ContactEntry &&contact) {
   // Keep a deterministic prefix without retaining the complete wire result.
   // Moving slots reuses the fixed stage; no second directory is allocated.
   const auto before = [](const voip_stack::ContactEntry &left, const voip_stack::ContactEntry &right) {
+#ifdef USE_LDAP_DIRECTORY_QUICK_DIAL
+    if (left.quick_dial_position != right.quick_dial_position)
+      return left.quick_dial_order() < right.quick_dial_order();
+#endif
     if (left.stable_id() != right.stable_id()) return left.stable_id() < right.stable_id();
     return std::string_view(left.route.data(), left.route.size()) <
            std::string_view(right.route.data(), right.route.size());

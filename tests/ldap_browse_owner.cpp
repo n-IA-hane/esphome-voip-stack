@@ -1,9 +1,12 @@
 #include "esphome/components/ldap_directory/ldap_directory.h"
+#include "esphome/core/hal.h"
 #include <cassert>
 
 class Browser : public esphome::ldap_directory::LdapDirectory {
  public:
   void tick() { worker_run_(); loop(); }
+  bool pending() const { return active_; }
+  size_t staged() const { return stage_count_; }
   void release() {
     using esphome::voip_stack::ContactEntry;
     stream_.close();
@@ -26,7 +29,24 @@ int main(int argc, char **argv) {
   view.configure_directory("127.0.0.1", std::stoi(argv[1]), "dc=test",
                            "uid={username},ou=espbooks,dc=test", "ha", false, true);
   assert(view.browse_available());
-  phone.saved = 3;
+  view.tick();
+  assert(view.omitted_count() == 2 && phone.book.size() == 4);
+  const auto &book = phone.book;
+  assert(book.at(0)->id == "row-005" && book.at(0)->number == "+39005");
+  assert(book.at(1)->id == "phone-001" && book.at(2)->id == "row-004" && book.at(3)->quick_dial_position == 64);
+  assert(book.at(0)->route == book.at(2)->route);
+  assert(!book.find_id(book.at(0)->route, "ha"));
+  assert(book.find_id("row-004", "ha") == book.at(2));
+  for (size_t n = 0; n < book.size(); ++n) {
+    assert(book.at(n)->account_id == "ha");
+    assert(contact_can_auto_blf(*book.at(n)) == (n == 1));
+  }
+  assert(phone.book.select("row-005", "ha"));
+  const auto before = phone.commits;
+  view.refresh();
+  view.tick();
+  assert(phone.commits == before + 1 && book.at(0)->id == "phone-001");
+  assert(book.current()->id == "row-005");
   view.browse_open();
   assert(view.browse_busy() && !view.browse_scope().empty());
   view.tick();
@@ -37,23 +57,60 @@ int main(int argc, char **argv) {
   assert(!view.browse_contact(0));
   view.tick();
   assert(view.browse_has_previous() && !view.browse_has_next());
-  assert(view.browse_contact(3)->name == "Phone 007" && phone.saved == 3);
+  assert(view.browse_contact(3)->name == "Phone 007" && book.size() == 4);
   view.browse_previous();
   view.tick();
   assert(view.browse_contact(0)->name == "Phone 000" && view.browse_scope() != scope);
   view.browse_call("row-000", scope);
   assert(phone.dialed.empty());
-  phone.line = "ha2";
+  phone.line = "ha:2";
   phone.change(phone.line);
-  assert(!view.browsing() && !view.browse_contact(0) && phone.saved == 0);
+  assert(!view.browsing() && !view.browse_contact(0) && book.size() == 0);
+  view.tick();
+  assert(std::string_view(view.status()) == "error" && book.size() == 0);
+  view.refresh();
+  view.tick();
+  assert(book.size() == 2 && book.at(0)->account_id == "ha:2");
+  assert(!book.find_id("row-005", "ha") && !book.find_id("row-004", "ha:2"));
   view.browse_open();
   view.tick();
   assert(view.browse_contact(0)->name == "Phone 010");
   view.browse_call("row-010", view.browse_scope());
-  assert(!view.browsing() && phone.dialed == "sip:phone-010@pbx.example.test" && phone.used == "ha2");
+  assert(!view.browsing() && phone.dialed == "sip:phone-010@pbx.example.test" && phone.used == "ha:2");
+  assert(!view.pending() && !view.staged() && view.refresh_delay == 300000);
+  now_ms += 300;
+  view.browse_open();
+  view.tick();
+  assert(view.browse_timer && !view.refresh_delay);
+  auto timeout = view.browse_timer;
+  now_ms += 45000;
+  timeout();
+  assert(!view.pending() && view.refresh_delay == 254700);
+  view.browse_open();
+  view.browse_close();
+  assert(!view.pending() && view.refresh_delay == 254700);
   view.browse_open();
   phone.idle = false;
+  phone.state(esphome::voip_stack::CallState::CALLING);
+  const auto changes = view.get_browse_change_trigger()->count;
   phone.state(esphome::voip_stack::CallState::IN_CALL);
-  assert(!view.browsing() && !view.browse_available());
+  assert(view.get_browse_change_trigger()->count == changes);
+  assert(!view.browsing() && !view.browse_available() && !view.pending());
+  phone.idle = true;
+  phone.state(esphome::voip_stack::CallState::IDLE);
+  assert(view.get_browse_change_trigger()->count == changes + 1);
+  view.browse_open();
+  now_ms += 300000;
+  view.browse_close();
+  assert(view.pending());
+  phone.line = "direct";
+  phone.change(phone.line);
+  assert(book.size() == 0);
+  view.tick();
+  assert(book.size() == 2 && book.at(0)->id == "row-000" && book.at(0)->account_id == "ha");
+  view.refresh();
+  view.browse_open();
+  view.browse_close();
+  assert(view.pending());
   view.release();
 }

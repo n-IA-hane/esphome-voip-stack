@@ -41,6 +41,7 @@ def test_ldap_codegen_real_external_and_shared_account_without_runtime(tmp_path,
     defines = next(tmp_path.rglob("defines.h")).read_text()
     assert "ldap_directory::LdapDirectory" in generated
     assert "USE_ESPHOME_VOIP_DIRECTORY" in defines
+    assert "USE_LDAP_DIRECTORY_QUICK_DIAL" not in defines
     assert ("USE_ESPHOME_VOIP_REGISTRATION" in defines) is account
     assert ("USE_LDAP_DIRECTORY_API" in defines) is account
     assert "runtime_controller" not in generated
@@ -109,7 +110,8 @@ ldap_directory:
     main = next(tmp_path.rglob("main.cpp")).read_text()
     defines = next(tmp_path.rglob("defines.h")).read_text()
     for flag in ["USE_VOIP_HA_AUTO_REGISTER", "USE_ESPHOME_VOIP_REGISTRATION", "USE_ESPHOME_VOIP_DIRECTORY",
-                 "USE_ESPHOME_VOIP_CONTACT_METADATA", "USE_LDAP_DIRECTORY_API", "USE_PHONE_CLIENT_TLS"]:
+                 "USE_ESPHOME_VOIP_CONTACT_METADATA", "USE_LDAP_DIRECTORY_API", "USE_PHONE_CLIENT_TLS",
+                 "USE_LDAP_DIRECTORY_QUICK_DIAL"]:
         assert flag in defines
     assert ("USE_LDAP_DIRECTORY_BROWSE" in defines) is browse
     assert ("get_browse_change_trigger" in main) is browse

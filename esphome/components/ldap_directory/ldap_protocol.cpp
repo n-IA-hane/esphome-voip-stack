@@ -214,6 +214,24 @@ class Filter {
 };
 }
 
+#ifdef USE_LDAP_DIRECTORY_QUICK_DIAL
+uint8_t Entry::quick_dial_position() const {
+  uint8_t position = 0;
+  for (const auto &attribute : this->attributes) {
+    if (!equal_fold(attribute.name, "voipQuickDialPosition")) continue;
+    if (position || attribute.values.size() != 1) return 0;
+    const auto &text = attribute.values.front();
+    if (text.empty() || text.size() > 2 || text.front() == '0') return 0;
+    for (char digit : text) {
+      if (digit < '0' || digit > '9') return 0;
+      position = position * 10 + (digit - '0');
+    }
+    if (position > 64) return 0;
+  }
+  return position;
+}
+#endif
+
 std::string Entry::first(const std::string &name) const {
   for (const auto &attribute : this->attributes)
     if (equal_fold(attribute.name, name) && !attribute.values.empty()) return attribute.values[0];
