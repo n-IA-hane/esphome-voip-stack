@@ -200,8 +200,20 @@ The display uses `browse_open()`, `browse_next()`, `browse_previous()` and
 `browse_close()`. While browsing, read `browse_count()` and
 `browse_contact(index)` on the main loop. Copy the stable ID and
 `browse_scope()` into the row and pass both to `browse_call(id, scope)`.
+For a person with multiple destinations (`choice_count(index) > 1`),
+show `choice(index, option)` for each zero-based option and pass the
+selected option to `browse_call(id, scope, option)`. A missing or invalid
+selection cannot start a call to a multi-destination entry.
 A pointer or view must never outlive a page change. Use `browse_busy()`
 and `browse_error()` for status.
+
+Only the full directory asks the managed server for `voipSipAccount`
+(percent-encoded username and optional extension) and `voipNumberLabel`
+(label and number). The display lists accounts first and dials by username.
+The extension is for display. Next, Previous and Call navigate the open
+directory and its number picker. Favorites still dial directly.
+The client stores up to 1024 bytes of choice text per grouped record
+for the current page. Single destinations use the existing route.
 
 The client uses the existing LDAP worker and stage with RFC 2696 simple
 paged results on the managed account directory. Each page contains at

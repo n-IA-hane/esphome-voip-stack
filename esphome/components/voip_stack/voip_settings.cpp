@@ -663,6 +663,9 @@ void VoipStack::call_(const std::string &value) {
 }
 
 void VoipStack::next_contact() {
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  if (this->is_idle() && this->directory_navigation_ && this->directory_navigation_(1)) return;
+#endif
   if (this->phonebook_.empty()) return;
   if (this->selected_dial_target_.empty() || this->selected_dial_target_resolved_) this->phonebook_.next();
   else this->phonebook_.select_first();
@@ -674,6 +677,9 @@ void VoipStack::next_contact() {
 }
 
 void VoipStack::prev_contact() {
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  if (this->is_idle() && this->directory_navigation_ && this->directory_navigation_(-1)) return;
+#endif
   if (this->phonebook_.empty()) return;
   if (!this->selected_dial_target_.empty() && !this->selected_dial_target_resolved_) this->phonebook_.select_first();
   this->phonebook_.prev();

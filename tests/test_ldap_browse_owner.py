@@ -70,6 +70,7 @@ enum class CallState {IDLE, CALLING, IN_CALL};
 inline bool is_managed_account_id(std::string_view id){return id=="ha"||id=="ha:2";}
 struct VoipStack {
  std::string line="ha",dialed,used;
+ void set_directory_navigation(std::function<bool(int)>){}
  bool idle=true;unsigned commits=0;Phonebook book;
  std::function<void(const std::string&)> change;
  std::function<void(CallState)> state;
@@ -137,7 +138,20 @@ def answer_page(stream, uid, start, pages):
         cookie = b"next\x00" if page == 0 else b""
         request["cookie"] = cookie
         control["controlValue"] = encode(request)
-        block = b"".join(response(mid, "searchResEntry", row=start + page * 4 + n) for n in range(4))
+        assert {"voipSipAccount", "voipNumberLabel"} <= set(map(str, packet["protocolOp"]["searchRequest"]["attributes"]))
+        rows = [response(mid, "searchResEntry", row=start + page * 4 + n) for n in range(4)]
+        record, _ = decode(rows[1], asn1Spec=LDAPMessage())
+        attrs = record["protocolOp"]["searchResEntry"]["attributes"]
+        attrs[2]["vals"][1] = "+39123"
+        attrs[3]["vals"][0] = "sip:102@pbx.example.test"
+        attrs[5]["type"] = "voipnumberlabel"
+        attrs[5]["vals"][0] = "home 102"
+        attrs[5]["vals"][1] = "cell +39123"
+        attrs[6]["type"] = "voipsipaccount"
+        attrs[6]["vals"][0] = "Daniele%20Casa 418"
+        attrs[6]["vals"][1] = "Desk"
+        rows[1] = encode(record)
+        block = b"".join(rows)
         stream.sendall(block + encode(done))
 
 
@@ -191,7 +205,7 @@ def test_scrolling_keeps_quick_contacts_and_rejects_stale_pages(tmp_path):
         def peer():
             for uid, start, pages in (("alex", [0, 2, 65, 64, 3, 1], 0), ("alex", [0, 1, 65, 64, 3, 2], 0),
                                       ("alex", 0, 2), ("alex", 0, 1), ("sam", None, 0), ("sam", [2, 1], 0),
-                                      ("sam", 10, 1), ("sam", 10, 1), ("alex", [0, 0], 0)):
+                                      ("sam", 10, 1), ("sam", 10, 1), ("sam", 10, 1), ("sam", 10, 1), ("alex", [0, 0], 0)):
                 stream, _ = listener.accept()
                 with stream:
                     stream.settimeout(4)

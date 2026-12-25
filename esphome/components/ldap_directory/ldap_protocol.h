@@ -33,6 +33,9 @@ struct Attribute {
 struct Entry {
   std::string dn;
   std::vector<Attribute> attributes;
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  const Attribute *attribute(std::string_view name) const;
+#endif
   std::string first(const std::string &name) const;
 #ifdef USE_LDAP_DIRECTORY_QUICK_DIAL
   uint8_t quick_dial_position() const;

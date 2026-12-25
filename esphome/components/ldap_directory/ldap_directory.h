@@ -65,7 +65,14 @@ class LdapDirectory : public phone_client::WorkerComponent
   void browse_close();
   void browse_previous();
   void browse_next();
-  void browse_call(std::string_view id, std::string_view scope);
+  struct Choice {
+    std::string_view user, label;
+    bool account, original;
+  };
+  void set_navigation(std::function<bool(int)> handler) { this->parent_->set_directory_navigation(std::move(handler)); }
+  size_t choice_count(size_t row) const;
+  Choice choice(size_t row, size_t index) const;
+  void browse_call(std::string_view id, std::string_view scope, size_t option = SIZE_MAX);
   Trigger<> *get_browse_change_trigger() { return &this->browse_change_; }
 #endif
   Trigger<uint32_t> *get_update_trigger() { return &this->updated_; }
@@ -90,6 +97,9 @@ class LdapDirectory : public phone_client::WorkerComponent
   size_t browse_count_{0};
   uint32_t browse_page_{0}, browse_serial_{0};
   std::string browse_scope_;
+  // Page-only metadata. Do not enlarge ContactEntry or the committed quick list.
+  std::vector<voip_stack::ContactText> choices_;
+  bool map_choices_(const Entry &entry, const DirectoryContact &contact, const Configuration &cfg);
   Trigger<> browse_change_;
   void request_page_(uint32_t page);
   void leave_page_();

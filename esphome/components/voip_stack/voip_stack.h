@@ -5,6 +5,7 @@
 
 #pragma once
 #include <array>
+#include <functional>
 
 #ifdef USE_ESP32
 
@@ -494,6 +495,10 @@ class VoipStack : public Component {
   void call(const std::string &target);
   void start_call_on_line(const std::string &target, const std::string &line, bool send_video, bool receive_video);
   void hangup_call_if_id(const std::string &call_id);
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  // While the full directory is open, its view handles previous, next and call.
+  void set_directory_navigation(std::function<bool(int)> handler) { this->directory_navigation_ = std::move(handler); }
+#endif
   void next_contact();
   void prev_contact();
 #ifdef USE_ESPHOME_VOIP_DIRECTORY
@@ -875,6 +880,9 @@ class VoipStack : public Component {
   text::Text *extension_text_{nullptr};
 #endif
   // Static contacts and atomic LDAP snapshots share one indexed phonebook.
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  std::function<bool(int)> directory_navigation_;
+#endif
   Phonebook phonebook_;
 #ifdef USE_ESPHOME_VOIP_DIRECTORY
   struct DirectoryProvider { const void *owner{nullptr}; std::string account_id; };

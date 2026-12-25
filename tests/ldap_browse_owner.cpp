@@ -78,6 +78,21 @@ int main(int argc, char **argv) {
   view.browse_call("row-010", view.browse_scope());
   assert(!view.browsing() && phone.dialed == "sip:phone-010@pbx.example.test" && phone.used == "ha:2");
   assert(!view.pending() && !view.staged() && view.refresh_delay == 300000);
+  for (size_t option : {0, 3}) {
+    view.browse_open();
+    view.tick();
+    assert(view.choice_count(1) == 4 && view.choice_count(0) == 0);
+    assert(view.choice(1, 0).user == "Daniele Casa" && view.choice(1, 0).label == "418");
+    assert(view.choice(1, 1).user == "Desk" && view.choice(1, 1).label.empty());
+    assert(view.choice(1, 3).label == "cell" && !view.choice(1, 3).account);
+    phone.dialed.clear();
+    view.browse_call("row-011", view.browse_scope());
+    view.browse_call("row-011", scope, option);
+    assert(phone.dialed.empty());
+    view.browse_call("row-011", view.browse_scope(), option);
+    assert(phone.dialed == (option == 0 ? "sip:Daniele%20Casa@127.0.0.1" : "sip:%2B39123@127.0.0.1"));
+    assert(view.choice_count(1) == 0 && !view.browsing() && phone.used == "ha:2");
+  }
   now_ms += 300;
   view.browse_open();
   view.tick();

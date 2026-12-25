@@ -494,6 +494,9 @@ void VoipStack::decline_call(const std::string &reason) {
 }
 
 void VoipStack::call_toggle() {
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  if (this->is_idle() && this->directory_navigation_ && this->directory_navigation_(0)) return;
+#endif
   if (this->is_ringing()) {
     this->answer_call();
   } else if (this->is_active()) {

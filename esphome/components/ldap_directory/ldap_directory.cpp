@@ -270,7 +270,73 @@ void LdapDirectory::browse_close() {
   }
 }
 
-void LdapDirectory::browse_call(std::string_view id, std::string_view scope) {
+// Store only the visible alternatives, in SIP-first order. Validated text
+// cannot contain the field and record delimiters. One row can have at most
+// two attributes of 16 values each, constrained further by the byte budget.
+bool LdapDirectory::map_choices_(const Entry &entry, const DirectoryContact &contact, const Configuration &cfg) {
+  const auto *accounts = entry.attribute("voipSipAccount");
+  const auto *numbers = entry.attribute("voipNumberLabel");
+  if (accounts == nullptr && (numbers == nullptr || numbers->values.size() < 2)) return true;
+  voip_stack::ContactText packed;
+  auto add = [&](char kind, std::string_view user, std::string_view label) {
+    if (user.empty() || !voip_stack::sip_valid_text(user, 128) || !voip_stack::sip_valid_text(label, 64) ||
+        packed.size() + user.size() + label.size() + 3 > 1024) return false;
+    packed.append(&kind, 1);
+    packed.append(user.data(), user.size());
+    packed.append("\t", 1);
+    if (!label.empty()) packed.append(label.data(), label.size());
+    packed.append("\n", 1);
+    return true;
+  };
+  if (accounts != nullptr) {
+    for (const auto &value : accounts->values) {
+      const auto split = value.find(' ');
+      const auto user = voip_stack::sip_decode_user(std::string_view(value).substr(0, split));
+      if (!voip_stack::sip_valid_username(user)) return false;
+      if (user == cfg.username) continue;
+      const auto extension = split == std::string::npos ? std::string_view{} : std::string_view(value).substr(split + 1);
+      if (!add('s', user, extension)) return false;
+    }
+  }
+  if (numbers != nullptr) {
+    for (const auto &value : numbers->values) {
+      const auto split = value.find(' ');
+      if (split == std::string::npos) return false;
+      const auto number = std::string_view(value).substr(split + 1);
+      if (number.find_first_not_of("+0123456789*#") != std::string_view::npos ||
+          !add('n', number, std::string_view(value).substr(0, split))) return false;
+    }
+  } else if (!add('r', contact.user, "SIP")) {
+    return false;
+  }
+  if (!packed.empty()) {
+    this->choices_.resize(this->stage_count_ + 1);
+    this->choices_.back() = std::move(packed);
+  }
+  return true;
+}
+
+size_t LdapDirectory::choice_count(size_t row) const {
+  if (row >= this->browse_count_ || row >= this->choices_.size()) return 0;
+  const std::string_view list = this->choices_[row];
+  return std::count(list.begin(), list.end(), '\n');
+}
+
+LdapDirectory::Choice LdapDirectory::choice(size_t row, size_t index) const {
+  if (row >= this->browse_count_ || row >= this->choices_.size()) return {};
+  std::string_view list = this->choices_[row];
+  while (!list.empty()) {
+    const auto end = list.find('\n');
+    if (index-- == 0) {
+      const auto split = list.find('\t');
+      return {list.substr(1, split - 1), list.substr(split + 1, end - split - 1), list.front() == 's', list.front() == 'r'};
+    }
+    list.remove_prefix(end + 1);
+  }
+  return {};
+}
+
+void LdapDirectory::browse_call(std::string_view id, std::string_view scope, size_t option) {
   if (!this->browse_available() || !this->browsing_ || this->browse_busy_ || scope != this->browse_scope_) return;
   const auto line = this->parent_->managed_directory_line();
   if (line != this->config_.line || !this->parent_->is_registered(line)) return;
@@ -281,7 +347,19 @@ void LdapDirectory::browse_call(std::string_view id, std::string_view scope) {
     match = &this->stage_[i];
   }
   if (match == nullptr || match->route.empty()) return;
-  const std::string target(match->route.data(), match->route.size());
+  const size_t row = match - this->stage_;
+  std::string target(match->route.data(), match->route.size());
+  if (this->choice_count(row) > 1) {
+    const auto selected = this->choice(row, option);
+    if (selected.user.empty()) return;
+    if (!selected.original && (selected.account || selected.user != std::string_view(match->number))) {
+      target = "sip:";
+      voip_stack::sip_append_uri_user(target, selected.user);
+      target += "@" + this->config_.sip_host;
+      if (this->config_.sip_port != 5060) target += ":" + std::to_string(this->config_.sip_port);
+      if (this->config_.sip_tcp) target += ";transport=tcp";
+    }
+  }
   this->browse_close();
 #ifdef USE_ESPHOME_VOIP_STACK_VIDEO
   this->parent_->start_call_on_line(target, line, this->parent_->get_video_send(), this->parent_->get_video_receive());
@@ -302,6 +380,8 @@ bool LdapDirectory::read_page_(Client &client, const Configuration &cfg, const s
   search.base_dn = cfg.base_dn;
   // Every directory row has a uid. LDAP container entries do not.
   search.filter = "(uid=*)";
+  search.attributes.emplace_back("voipSipAccount");
+  search.attributes.emplace_back("voipNumberLabel");
   search.page_size = std::min<size_t>(32, this->stage_capacity_);
   const auto deadline = phone_client::monotonic_ms() + this->timeout_ms_;
   // RFC 2696 cookies are forward-only and connection-bound. To go back,
@@ -317,6 +397,7 @@ bool LdapDirectory::read_page_(Client &client, const Configuration &cfg, const s
       if (!map_contact(entry, cfg.sip_host, cfg.sip_port, cfg.sip_tcp, &mapped, true)) return true;
       if (mapped.kind == "sip_account" && mapped.user == cfg.username) return true;
       if (this->stage_count_ >= this->stage_capacity_) return false;
+      if (!this->map_choices_(entry, mapped, cfg)) return false;
       auto &contact = this->stage_[this->stage_count_++];
       contact.id = std::move(mapped.id);
       contact.name = std::move(mapped.name);
@@ -521,6 +602,9 @@ void LdapDirectory::stage_contact_(voip_stack::ContactEntry &&contact) {
 }
 
 void LdapDirectory::reset_stage_() {
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  this->choices_.clear();
+#endif
   for (size_t i = 0; i < this->stage_count_; ++i) {
     this->stage_[i].~ContactEntry();
     new (&this->stage_[i]) voip_stack::ContactEntry();

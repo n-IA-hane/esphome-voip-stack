@@ -232,6 +232,14 @@ uint8_t Entry::quick_dial_position() const {
 }
 #endif
 
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+const Attribute *Entry::attribute(std::string_view name) const {
+  for (const auto &item : this->attributes)
+    if (equal_fold(item.name, name)) return &item;
+  return nullptr;
+}
+#endif
+
 std::string Entry::first(const std::string &name) const {
   for (const auto &attribute : this->attributes)
     if (equal_fold(attribute.name, name) && !attribute.values.empty()) return attribute.values[0];
