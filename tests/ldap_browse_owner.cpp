@@ -52,11 +52,14 @@ int main(int argc, char **argv) {
   view.tick();
   assert(view.browse_count() == 4 && view.browse_has_next() && !view.browse_has_previous());
   assert(view.browse_contact(0)->name == "Phone 000" && !view.browse_contact(4));
+  assert(view.choice_count(1) == 4 && view.preferred_choice(1) == SIZE_MAX);
+  assert(view.choice_count(2) == 2 && view.preferred_choice(2) == SIZE_MAX);
   const std::string scope(view.browse_scope());
   view.browse_next();
   assert(!view.browse_contact(0));
   view.tick();
   assert(view.browse_has_previous() && !view.browse_has_next());
+  assert(view.choice_count(1) == 4 && view.preferred_choice(1) == SIZE_MAX);
   assert(view.browse_contact(3)->name == "Phone 007" && book.size() == 4);
   view.browse_previous();
   view.tick();
@@ -82,6 +85,7 @@ int main(int argc, char **argv) {
     view.browse_open();
     view.tick();
     assert(view.choice_count(1) == 4 && view.choice_count(0) == 0);
+    assert(view.preferred_choice(1) == 3 && view.preferred_choice(0) == SIZE_MAX);
     assert(view.choice(1, 0).user == "Daniele Casa" && view.choice(1, 0).label == "418");
     assert(view.choice(1, 1).user == "Desk" && view.choice(1, 1).label.empty());
     assert(view.choice(1, 3).label == "cell" && !view.choice(1, 3).account);
@@ -91,6 +95,7 @@ int main(int argc, char **argv) {
     assert(phone.dialed.empty());
     view.browse_call("row-011", view.browse_scope(), option);
     assert(phone.dialed == (option == 0 ? "sip:Daniele%20Casa@127.0.0.1" : "sip:%2B39123@127.0.0.1"));
+    assert(view.preferred_choice(1) == SIZE_MAX);
     assert(view.choice_count(1) == 0 && !view.browsing() && phone.used == "ha:2");
   }
   now_ms += 300;

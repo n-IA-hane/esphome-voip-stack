@@ -138,7 +138,8 @@ def answer_page(stream, uid, start, pages):
         cookie = b"next\x00" if page == 0 else b""
         request["cookie"] = cookie
         control["controlValue"] = encode(request)
-        assert {"voipSipAccount", "voipNumberLabel"} <= set(map(str, packet["protocolOp"]["searchRequest"]["attributes"]))
+        requested = set(map(str, packet["protocolOp"]["searchRequest"]["attributes"]))
+        assert {"voipSipAccount", "voipNumberLabel", "voipPreferredNumber"} <= requested
         rows = [response(mid, "searchResEntry", row=start + page * 4 + n) for n in range(4)]
         record, _ = decode(rows[1], asn1Spec=LDAPMessage())
         attrs = record["protocolOp"]["searchResEntry"]["attributes"]
@@ -150,7 +151,18 @@ def answer_page(stream, uid, start, pages):
         attrs[6]["type"] = "voipsipaccount"
         attrs[6]["vals"][0] = "Daniele%20Casa 418"
         attrs[6]["vals"][1] = "Desk"
+        if uid == "sam" or page:
+            attrs[7]["type"] = "voippreferrednumber"
+            # An extension that is not a visible labeled number has no priority.
+            attrs[7]["vals"][0] = "+39123" if uid == "sam" else "418"
         rows[1] = encode(record)
+        invalid, _ = decode(rows[2], asn1Spec=LDAPMessage())
+        fields = invalid["protocolOp"]["searchResEntry"]["attributes"]
+        fields[5] = attrs[5]
+        fields[6]["type"] = "voipPreferredNumber"
+        fields[6]["vals"][0] = "102"
+        fields[6]["vals"][1] = "+39123"
+        rows[2] = encode(invalid)
         block = b"".join(rows)
         stream.sendall(block + encode(done))
 

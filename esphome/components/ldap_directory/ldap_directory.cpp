@@ -299,12 +299,16 @@ bool LdapDirectory::map_choices_(const Entry &entry, const DirectoryContact &con
     }
   }
   if (numbers != nullptr) {
+    // Mark only an explicitly selected, visible number. Never infer a
+    // preference from LDAP value order or an account's extension.
+    const auto *preferred = entry.attribute("voipPreferredNumber");
     for (const auto &value : numbers->values) {
       const auto split = value.find(' ');
       if (split == std::string::npos) return false;
       const auto number = std::string_view(value).substr(split + 1);
+      const bool selected = preferred != nullptr && preferred->values.size() == 1 && preferred->values.front() == number;
       if (number.find_first_not_of("+0123456789*#") != std::string_view::npos ||
-          !add('n', number, std::string_view(value).substr(0, split))) return false;
+          !add(selected ? 'p' : 'n', number, std::string_view(value).substr(0, split))) return false;
     }
   } else if (!add('r', contact.user, "SIP")) {
     return false;
@@ -320,6 +324,16 @@ size_t LdapDirectory::choice_count(size_t row) const {
   if (row >= this->browse_count_ || row >= this->choices_.size()) return 0;
   const std::string_view list = this->choices_[row];
   return std::count(list.begin(), list.end(), '\n');
+}
+
+size_t LdapDirectory::preferred_choice(size_t row) const {
+  if (row >= this->browse_count_ || row >= this->choices_.size()) return SIZE_MAX;
+  std::string_view list = this->choices_[row];
+  for (size_t index = 0; !list.empty(); ++index) {
+    if (list.front() == 'p') return index;
+    list.remove_prefix(list.find('\n') + 1);
+  }
+  return SIZE_MAX;
 }
 
 LdapDirectory::Choice LdapDirectory::choice(size_t row, size_t index) const {
@@ -382,6 +396,7 @@ bool LdapDirectory::read_page_(Client &client, const Configuration &cfg, const s
   search.filter = "(uid=*)";
   search.attributes.emplace_back("voipSipAccount");
   search.attributes.emplace_back("voipNumberLabel");
+  search.attributes.emplace_back("voipPreferredNumber");
   search.page_size = std::min<size_t>(32, this->stage_capacity_);
   const auto deadline = phone_client::monotonic_ms() + this->timeout_ms_;
   // RFC 2696 cookies are forward-only and connection-bound. To go back,

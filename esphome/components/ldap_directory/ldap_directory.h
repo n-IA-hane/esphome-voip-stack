@@ -72,6 +72,7 @@ class LdapDirectory : public phone_client::WorkerComponent
   void set_navigation(std::function<bool(int)> handler) { this->parent_->set_directory_navigation(std::move(handler)); }
   size_t choice_count(size_t row) const;
   Choice choice(size_t row, size_t index) const;
+  size_t preferred_choice(size_t row) const;
   void browse_call(std::string_view id, std::string_view scope, size_t option = SIZE_MAX);
   Trigger<> *get_browse_change_trigger() { return &this->browse_change_; }
 #endif

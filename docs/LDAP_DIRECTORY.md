@@ -208,8 +208,12 @@ A pointer or view must never outlive a page change. Use `browse_busy()`
 and `browse_error()` for status.
 
 Only the full directory asks the managed server for `voipSipAccount`
-(percent-encoded username and optional extension) and `voipNumberLabel`
-(label and number). The display lists accounts first and dials by username.
+(percent-encoded username and optional extension), `voipNumberLabel`
+(label and number) and `voipPreferredNumber` (one visible labeled number).
+For a grouped entry, `preferred_choice(index)` returns its zero-based option
+or `SIZE_MAX` if absent, hidden or ambiguous. A tap calls the starred number
+when available. Otherwise it opens the picker. Hold the row to choose any
+destination. The display lists accounts first and dials by username.
 The extension is for display. Next, Previous and Call navigate the open
 directory and its number picker. Favorites still dial directly.
 The client stores up to 1024 bytes of choice text per grouped record
