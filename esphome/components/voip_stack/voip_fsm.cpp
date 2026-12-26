@@ -809,7 +809,7 @@ void VoipStack::set_in_call_(bool on) {
     // Keep any current-call prebuffer already admitted by the RTP worker.
     this->start_speaker_for_current_rx_();
 #endif
-#ifdef USE_ESPHOME_VOIP_STACK_MIC
+#ifdef USE_ESPHOME_VOIP_STACK_DC_OFFSET_REMOVAL
     for (auto &state : this->dc_blockers_) state = {};
     this->dc_channel_phase_ = 0;
 #endif

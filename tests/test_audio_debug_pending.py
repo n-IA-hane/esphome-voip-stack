@@ -65,7 +65,7 @@ struct VoipStack{
  unsigned wakes=0;void enable_loop_soon_any_context(){++wakes;}
  bool is_tx_stream_ready_()const{return true;}AudioFormat get_current_tx_audio_format_(){return tx_audio_format_;}
  const char*get_call_state_str(){return call_state_to_str(call_state_.load());}
- size_t tx_audio_chunk_bytes_(){return 4;}size_t mic_processing_samples_(){return 2;}
+ size_t tx_audio_chunk_bytes_(){return 4;}size_t tx_audio_chunk_alloc_bytes_=4;
  bool write_mic_buffer_(const uint8_t*,size_t){queued=true;return true;}
  void send_chunk_(const uint8_t*,size_t,const TransportAudioTxContext&);
  void produce_chunk(const uint8_t*data,size_t bytes){send_chunk_(data,bytes,TransportAudioTxContext{tx_audio_format_});}

@@ -371,25 +371,34 @@ void VoipStack::on_microphone_data_(const uint8_t *data, size_t len) {
   const float effective_gain = mic_converted != nullptr
       ? this->mic_gain_.load(std::memory_order_relaxed)
       : 1.0f;
-  const bool needs_processing =
-      mic_converted != nullptr && (effective_gain != 1.0f || this->dc_offset_removal_);
+#ifdef USE_ESPHOME_VOIP_STACK_DC_OFFSET_REMOVAL
+  const bool remove_dc = this->dc_offset_removal_;
+#else
+  constexpr bool remove_dc = false;
+#endif
+  const bool needs_processing = mic_converted != nullptr && (effective_gain != 1.0f || remove_dc);
 
   if (needs_processing) {
     const int16_t *src = reinterpret_cast<const int16_t *>(data);
     const size_t total_samples = len / sizeof(int16_t);
-    // Chunk by MIC_CONVERTED_SAMPLES so a long mic frame doesn't overflow
-    // the staging buffer when gain/DC processing is on.
+    // Setup sizes both the drain and S16 processing buffers for the largest
+    // native frame before registering this callback. Negotiated ptime can vary.
+    const size_t capacity = this->tx_audio_chunk_alloc_bytes_ / sizeof(int16_t);
+    if (capacity == 0) return;
     size_t off = 0;
     while (off < total_samples) {
-      const size_t chunk = std::min(total_samples - off, this->mic_processing_samples_());
-      if (this->dc_offset_removal_) {
+      const size_t chunk = std::min(total_samples - off, capacity);
+#ifdef USE_ESPHOME_VOIP_STACK_DC_OFFSET_REMOVAL
+      if (remove_dc) {
         const uint8_t channels = this->tx_audio_format_.channels;
         for (size_t i = 0; i < chunk; i++) {
           mic_converted[i] = scale_sample(this->dc_blockers_[this->dc_channel_phase_].process(src[off + i]),
                                           effective_gain);
           if (++this->dc_channel_phase_ >= channels) this->dc_channel_phase_ = 0;
         }
-      } else {
+      } else
+#endif
+      {
         scale_block_i16(src + off, mic_converted, chunk, effective_gain);
       }
       const size_t bytes = chunk * sizeof(int16_t);

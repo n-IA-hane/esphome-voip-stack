@@ -200,7 +200,9 @@ class VoipStack : public Component {
   void set_speaker_output_feedback(Component *provider) { this->speaker_feedback_source_ = provider; }
 #endif
 
+#ifdef USE_ESPHOME_VOIP_STACK_DC_OFFSET_REMOVAL
   void set_dc_offset_removal(bool enabled) { this->dc_offset_removal_ = enabled; }
+#endif
   void set_task_stacks_in_psram(bool enabled) { this->task_stacks_in_psram_ = enabled; }
   void set_audio_task_stacks_in_psram(bool enabled) {
     this->audio_task_stacks_in_psram_ = enabled;
@@ -1251,11 +1253,13 @@ class VoipStack : public Component {
   void schedule_save_routing_settings_();
   void save_routing_settings_();
 
-  bool dc_offset_removal_{false};       // for mics with DC bias (SPH0645)
   bool buffers_in_psram_{false};
 #ifdef USE_ESPHOME_VOIP_STACK_MIC
+#ifdef USE_ESPHOME_VOIP_STACK_DC_OFFSET_REMOVAL
+  bool dc_offset_removal_{false};
   DcBlockerState dc_blockers_[2];
   uint8_t dc_channel_phase_{0};
+#endif
 
   // Pre-allocated to avoid task-stack VLAs.
   std::atomic<int16_t *> mic_converted_{nullptr};  // 512 samples, lazy for optional mic processing

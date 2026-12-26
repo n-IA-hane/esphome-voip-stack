@@ -1119,7 +1119,9 @@ async def _add_core_settings(var, config):
             provider = await cg.get_variable(config["_speaker_output_feedback"])
             cg.add(var.set_speaker_output_feedback(provider))
 
-    cg.add(var.set_dc_offset_removal(config[CONF_DC_OFFSET_REMOVAL]))
+    if config[CONF_DC_OFFSET_REMOVAL] and config[CONF_AUDIO][CONF_TX] is not None:
+        cg.add_define("USE_ESPHOME_VOIP_STACK_DC_OFFSET_REMOVAL")
+        cg.add(var.set_dc_offset_removal(True))
     cg.add(var.set_task_stacks_in_psram(config[CONF_TASK_STACKS_IN_PSRAM]))
     cg.add(
         var.set_audio_task_stacks_in_psram(

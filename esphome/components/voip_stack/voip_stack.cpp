@@ -184,6 +184,7 @@ bool VoipStack::allocate_setup_buffers_() {
     }
   }
 
+#ifdef USE_ESPHOME_VOIP_STACK_DC_OFFSET_REMOVAL
   if (this->has_microphone_() && this->dc_offset_removal_) {
     if (this->tx_audio_format_.pcm_format != PcmFormat::S16LE) {
       ESP_LOGE(TAG, "dc_offset_removal requires voip_stack.audio.tx.pcm_format: s16le");
@@ -193,6 +194,7 @@ bool VoipStack::allocate_setup_buffers_() {
       return false;
     }
   }
+#endif
 
   // Per-iteration drain buffers; same placement policy as above.
   RAMAllocator<uint8_t> psram_u8 = this->buffers_in_psram_

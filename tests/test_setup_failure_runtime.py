@@ -46,6 +46,8 @@ def _exercise_setup(tmp_path, microphone, speaker, opus, tx_core):
     cpp = tmp_path / "setup.cpp"
     cpp.write_text(code)
     defines = [f"-DEXPECTED_TX_CORE={tx_core}"]
+    if microphone:
+        defines.append("-DUSE_ESPHOME_VOIP_STACK_DC_OFFSET_REMOVAL")
     if tx_core == 1:
         defines.append("-DUSE_ESPHOME_VOIP_TX_CORE_1")
     for enabled, name in [(microphone, "MIC"), (speaker, "SPEAKER"), (opus, "OPUS")]:
