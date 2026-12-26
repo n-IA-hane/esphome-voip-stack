@@ -56,8 +56,11 @@ class LdapDirectory : public phone_client::WorkerComponent
   bool browse_error() const { return this->browse_error_; }
   size_t browse_count() const { return this->browse_count_; }
   const voip_stack::ContactEntry *browse_contact(size_t index) const {
-    return index < this->browse_count_ ? &this->stage_[index] : nullptr;
+    if (index >= this->browse_count_) return nullptr;
+    return this->quick_choices_open() ? this->quick_contact_(this->quick_id_) : &this->stage_[index];
   }
+  bool quick_choices_open() const { return !this->quick_id_.empty(); }
+  void open_quick_choices(std::string_view id, std::string_view line);
   std::string_view browse_scope() const { return this->browse_scope_; }
   bool browse_has_previous() const { return this->browse_page_ > 0 && !this->browse_busy_; }
   bool browse_has_next() const { return this->browse_more_ && !this->browse_busy_; }
@@ -98,9 +101,10 @@ class LdapDirectory : public phone_client::WorkerComponent
   size_t browse_count_{0};
   uint32_t browse_page_{0}, browse_serial_{0};
   std::string browse_scope_;
-  // Page-only metadata. Do not enlarge ContactEntry or the committed quick list.
-  std::vector<voip_stack::ContactText> choices_;
-  bool map_choices_(const Entry &entry, const DirectoryContact &contact, const Configuration &cfg);
+  std::string quick_id_;
+  const voip_stack::ContactEntry *quick_contact_(std::string_view id) const;
+  bool map_choices_(const Entry &entry, const DirectoryContact &contact, const Configuration &cfg,
+                    voip_stack::ContactText &out);
   Trigger<> browse_change_;
   void request_page_(uint32_t page);
   void leave_page_();

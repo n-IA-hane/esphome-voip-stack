@@ -91,6 +91,11 @@ struct ContactEntry {
   ContactOrigin origin{ContactOrigin::MANUAL};
   ContactKind kind{ContactKind::UNKNOWN};
   bool auto_blf{false};
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  // Move the compact alternatives with the row through staging, sorting
+  // and atomic admission. No second index or parallel contact book.
+  ContactText dial_choices;
+#endif
 #ifdef USE_LDAP_DIRECTORY_QUICK_DIAL
   // Fits before the next aligned string. Zero keeps the existing display order.
   uint8_t quick_dial_position{0};
@@ -723,6 +728,9 @@ class Phonebook {
   static bool same_entry_(const ContactEntry &a, const ContactEntry &b) {
     return a.name == b.name && a.route == b.route && a.ip == b.ip && a.number == b.number &&
            a.kind == b.kind && a.auto_blf == b.auto_blf &&
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+           a.dial_choices == b.dial_choices &&
+#endif
 #ifdef USE_LDAP_DIRECTORY_QUICK_DIAL
            a.quick_dial_position == b.quick_dial_position &&
 #endif

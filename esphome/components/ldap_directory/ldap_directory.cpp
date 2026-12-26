@@ -214,8 +214,32 @@ bool LdapDirectory::browse_available() const {
       !this->config_.base_dn.empty() && !this->config_.line.empty() && this->parent_->is_idle();
 }
 
+const voip_stack::ContactEntry *LdapDirectory::quick_contact_(std::string_view id) const {
+  for (size_t i = 0; i < this->parent_->get_contact_count(); ++i) {
+    const auto *item = this->parent_->get_contact(i);
+    if (item && item->provider == this && item->stable_id() == id &&
+        std::string_view(item->account_id) == this->config_.line) return item;
+  }
+  return nullptr;
+}
+
+void LdapDirectory::open_quick_choices(std::string_view id, std::string_view line) {
+  if (this->browsing_ || !this->browse_available() || line != this->config_.line ||
+      line != this->parent_->managed_directory_line() || id.empty()) return;
+  const auto *item = this->quick_contact_(id);
+  if (!item || item->dial_choices.empty()) return;
+  // Borrow only the committed row. The LDAP worker keeps its refresh timer
+  // and stage, and any refresh invalidates this scope before replacing rows.
+  this->quick_id_.assign(id);
+  this->browse_scope_ = "quick:" + std::to_string(++this->browse_serial_);
+  this->browsing_ = true;
+  this->browse_count_ = 1;
+  this->Component::set_timeout("browse", 45000, [this]() { this->browse_close(); });
+  this->browse_change_.trigger();
+}
+
 void LdapDirectory::request_page_(uint32_t page) {
-  if (!this->browse_available() || this->browse_busy_ || page >= 65536U) return;
+  if (this->quick_choices_open() || !this->browse_available() || this->browse_busy_ || page >= 65536U) return;
   this->cancel_timeout("refresh");
   this->cancel_timeout("browse");
   this->browsing_ = this->browse_busy_ = true;
@@ -236,6 +260,14 @@ void LdapDirectory::request_page_(uint32_t page) {
 void LdapDirectory::leave_page_() {
   if (!this->browsing_) return;
   this->cancel_timeout("browse");
+  if (this->quick_choices_open()) {
+    this->quick_id_.clear();
+    this->browse_scope_.clear();
+    this->browse_count_ = 0;
+    this->browsing_ = false;
+    this->browse_change_.trigger();
+    return;
+  }
   // A published page belongs to the main loop. Release its strings even
   // when a fresh quick dial book lets the worker sleep until the next timer.
   if (!this->browse_busy_) this->reset_stage_();
@@ -258,7 +290,9 @@ void LdapDirectory::browse_next() {
 }
 void LdapDirectory::browse_close() {
   if (!this->browsing_) return;
+  const bool quick = this->quick_choices_open();
   this->leave_page_();
+  if (quick) return;
   // Navigation borrows the refresh timer and stage, never the committed book.
   // Resume an interrupted refresh or restore the original freshness deadline.
   const uint32_t elapsed = millis() - this->last_success_;
@@ -273,14 +307,23 @@ void LdapDirectory::browse_close() {
 // Store only the visible alternatives, in SIP-first order. Validated text
 // cannot contain the field and record delimiters. One row can have at most
 // two attributes of 16 values each, constrained further by the byte budget.
-bool LdapDirectory::map_choices_(const Entry &entry, const DirectoryContact &contact, const Configuration &cfg) {
+bool LdapDirectory::map_choices_(const Entry &entry, const DirectoryContact &contact, const Configuration &cfg,
+                                 voip_stack::ContactText &out) {
   const auto *accounts = entry.attribute("voipSipAccount");
   const auto *numbers = entry.attribute("voipNumberLabel");
-  if (accounts == nullptr && (numbers == nullptr || numbers->values.size() < 2)) return true;
+  const bool sip = contact.kind == "sip_account";
+  if (accounts == nullptr && (numbers == nullptr || (!sip && numbers->values.size() < 2))) return true;
   voip_stack::ContactText packed;
+  size_t count = 0;
   auto add = [&](char kind, std::string_view user, std::string_view label) {
-    if (user.empty() || !voip_stack::sip_valid_text(user, 128) || !voip_stack::sip_valid_text(label, 64) ||
-        packed.size() + user.size() + label.size() + 3 > 1024) return false;
+    if (user.empty() || !voip_stack::sip_valid_text(user, 128) || !voip_stack::sip_valid_text(label, 64)) return false;
+    std::string_view existing(packed);
+    while (!existing.empty()) {
+      if ((existing.front() == 's') == (kind == 's') && existing.substr(1, existing.find('\t') - 1) == user)
+        return true;
+      existing.remove_prefix(existing.find('\n') + 1);
+    }
+    if (++count > 32 || packed.size() + user.size() + label.size() + 3 > 1024) return false;
     packed.append(&kind, 1);
     packed.append(user.data(), user.size());
     packed.append("\t", 1);
@@ -288,6 +331,7 @@ bool LdapDirectory::map_choices_(const Entry &entry, const DirectoryContact &con
     packed.append("\n", 1);
     return true;
   };
+  if (sip && !add('s', contact.user, contact.number)) return false;
   if (accounts != nullptr) {
     for (const auto &value : accounts->values) {
       const auto split = value.find(' ');
@@ -310,35 +354,37 @@ bool LdapDirectory::map_choices_(const Entry &entry, const DirectoryContact &con
       if (number.find_first_not_of("+0123456789*#") != std::string_view::npos ||
           !add(selected ? 'p' : 'n', number, std::string_view(value).substr(0, split))) return false;
     }
-  } else if (!add('r', contact.user, "SIP")) {
+  } else if (!sip && !add('r', contact.user, "SIP")) {
     return false;
   }
-  if (!packed.empty()) {
-    this->choices_.resize(this->stage_count_ + 1);
-    this->choices_.back() = std::move(packed);
-  }
+  if (count > 1) out = std::move(packed);
   return true;
 }
 
 size_t LdapDirectory::choice_count(size_t row) const {
-  if (row >= this->browse_count_ || row >= this->choices_.size()) return 0;
-  const std::string_view list = this->choices_[row];
+  const auto *contact = this->browse_contact(row);
+  if (!contact) return 0;
+  const std::string_view list = contact->dial_choices;
   return std::count(list.begin(), list.end(), '\n');
 }
 
 size_t LdapDirectory::preferred_choice(size_t row) const {
-  if (row >= this->browse_count_ || row >= this->choices_.size()) return SIZE_MAX;
-  std::string_view list = this->choices_[row];
+  const auto *contact = this->browse_contact(row);
+  if (!contact) return SIZE_MAX;
+  std::string_view list = contact->dial_choices;
+  size_t sip = SIZE_MAX, lines = 0;
   for (size_t index = 0; !list.empty(); ++index) {
     if (list.front() == 'p') return index;
+    if (list.front() == 's') { sip = index; ++lines; }
     list.remove_prefix(list.find('\n') + 1);
   }
-  return SIZE_MAX;
+  return lines == 1 ? sip : SIZE_MAX;
 }
 
 LdapDirectory::Choice LdapDirectory::choice(size_t row, size_t index) const {
-  if (row >= this->browse_count_ || row >= this->choices_.size()) return {};
-  std::string_view list = this->choices_[row];
+  const auto *contact = this->browse_contact(row);
+  if (!contact) return {};
+  std::string_view list = contact->dial_choices;
   while (!list.empty()) {
     const auto end = list.find('\n');
     if (index-- == 0) {
@@ -355,18 +401,21 @@ void LdapDirectory::browse_call(std::string_view id, std::string_view scope, siz
   const auto line = this->parent_->managed_directory_line();
   if (line != this->config_.line || !this->parent_->is_registered(line)) return;
   const voip_stack::ContactEntry *match = nullptr;
+  size_t row = SIZE_MAX;
   for (size_t i = 0; i < this->browse_count_; ++i) {
-    if (this->stage_[i].stable_id() != id) continue;
+    const auto *item = this->browse_contact(i);
+    if (!item || item->stable_id() != id) continue;
     if (match != nullptr) return;
-    match = &this->stage_[i];
+    match = item;
+    row = i;
   }
   if (match == nullptr || match->route.empty()) return;
-  const size_t row = match - this->stage_;
   std::string target(match->route.data(), match->route.size());
   if (this->choice_count(row) > 1) {
     const auto selected = this->choice(row, option);
     if (selected.user.empty()) return;
-    if (!selected.original && (selected.account || selected.user != std::string_view(match->number))) {
+    if (!selected.original && (selected.account || match->kind == voip_stack::ContactKind::SIP_ACCOUNT ||
+                               selected.user != std::string_view(match->number))) {
       target = "sip:";
       voip_stack::sip_append_uri_user(target, selected.user);
       target += "@" + this->config_.sip_host;
@@ -413,8 +462,8 @@ bool LdapDirectory::read_page_(Client &client, const Configuration &cfg, const s
       if (!map_contact(entry, cfg.sip_host, cfg.sip_port, cfg.sip_tcp, &mapped, true)) return true;
       if (mapped.kind == "sip_account" && mapped.user == cfg.username) return true;
       if (this->stage_count_ >= this->stage_capacity_) return false;
-      if (!this->map_choices_(entry, mapped, cfg)) return false;
       auto &contact = this->stage_[this->stage_count_++];
+      if (!this->map_choices_(entry, mapped, cfg, contact.dial_choices)) return false;
       contact.id = std::move(mapped.id);
       contact.name = std::move(mapped.name);
       contact.number = std::move(mapped.number);
@@ -529,10 +578,21 @@ void LdapDirectory::worker_run_() {
 #ifdef USE_LDAP_DIRECTORY_QUICK_DIAL
     if (this->managed_by_ha_) search.attributes.emplace_back("voipQuickDialPosition");
 #endif
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+    // Older servers interpret voipSipAccount on ou=accounts as a request
+    // to collapse the normal roster. Only the ESP view keeps BLF rows intact.
+    const bool quick_choices = this->browse_enabled_ && this->managed_by_ha_ &&
+                               cfg.bind_dn.rfind("uid={username},ou=espbooks,", 0) == 0;
+    if (quick_choices) {
+      search.attributes.emplace_back("voipSipAccount");
+      search.attributes.emplace_back("voipNumberLabel");
+      search.attributes.emplace_back("voipPreferredNumber");
+    }
+#endif
 #ifdef USE_ESPHOME_VOIP_CONTACT_PHOTO
     search.attributes.emplace_back("businessCategory");
 #endif
-    ok = ok && client.search_each(search, [this, &cfg, &own, &discarded, generation](Entry &&entry) {
+    ok = ok && client.search_each(search, [&, this](Entry &&entry) {
       if (generation != this->generation_.load()) return false;
       // Subtree searches may include the organizational-unit container.
       if (entry.first("labeledURI").empty() && entry.first("telephoneNumber").empty() &&
@@ -544,6 +604,9 @@ void LdapDirectory::worker_run_() {
         return true;
       }
       voip_stack::ContactEntry contact;
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+      if (quick_choices && !this->map_choices_(entry, mapped, cfg, contact.dial_choices)) return false;
+#endif
       contact.id = std::move(mapped.id); contact.name = std::move(mapped.name);
       contact.number = std::move(mapped.number);
       contact.route = mapped.uri.empty() ? std::move(mapped.user) : std::move(mapped.uri);
@@ -619,9 +682,6 @@ void LdapDirectory::stage_contact_(voip_stack::ContactEntry &&contact) {
 }
 
 void LdapDirectory::reset_stage_() {
-#ifdef USE_LDAP_DIRECTORY_BROWSE
-  this->choices_.clear();
-#endif
   for (size_t i = 0; i < this->stage_count_; ++i) {
     this->stage_[i].~ContactEntry();
     new (&this->stage_[i]) voip_stack::ContactEntry();
@@ -660,6 +720,9 @@ void LdapDirectory::loop() {
   }
 #endif
   this->unlock_();
+#ifdef USE_LDAP_DIRECTORY_BROWSE
+  if (this->quick_choices_open()) this->leave_page_();
+#endif
   uint32_t error = code;
   voip_stack::DirectoryCommitInfo info;
   if (generation == this->generation_.load() && error == 0) {

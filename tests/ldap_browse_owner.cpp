@@ -42,9 +42,33 @@ int main(int argc, char **argv) {
     assert(book.at(n)->account_id == "ha");
     assert(contact_can_auto_blf(*book.at(n)) == (n == 1));
   }
+  // Sorted, truncated and duplicated routes still select the exact starred row.
+  view.open_quick_choices("phone-001", "ha:2");
+  view.open_quick_choices("row-004", "ha");
+  view.open_quick_choices("row-003", "ha");
+  assert(!view.browsing());
+  view.open_quick_choices("phone-001", "ha");
+  assert(view.quick_choices_open() && view.choice_count(0) == 3 && view.preferred_choice(0) == 0);
+  assert(view.choice(0, 0).account && view.choice(0, 0).user == "phone-001");
+  assert(view.choice(0, 1).user == "+39123" && view.choice(0, 2).user == "+39456");
+  const std::string first_scope(view.browse_scope());
+  view.browse_close();
+  assert(!view.browsing() && view.refresh_delay == 300000);
+  view.open_quick_choices("row-005", "ha");
+  assert(view.choice_count(0) == 3 && view.preferred_choice(0) == SIZE_MAX);
+  view.browse_call("row-005", first_scope, 0);
+  assert(phone.dialed.empty() && view.quick_choices_open());
+  view.browse_call("row-005", view.browse_scope(), 0);
+  assert(!view.browsing() && phone.dialed == "sip:Daniele%20Casa@127.0.0.1" && phone.used == "ha");
+  phone.dialed.clear();
   assert(phone.book.select("row-005", "ha"));
   const auto before = phone.commits;
+  view.open_quick_choices("phone-001", "ha");
+  const std::string refresh_scope(view.browse_scope());
   view.refresh();
+  assert(!view.browsing());
+  view.browse_call("phone-001", refresh_scope, 1);
+  assert(phone.dialed.empty());
   view.tick();
   assert(phone.commits == before + 1 && book.at(0)->id == "phone-001");
   assert(book.current()->id == "row-005");
@@ -53,6 +77,8 @@ int main(int argc, char **argv) {
   view.tick();
   assert(view.browse_count() == 4 && view.browse_has_next() && !view.browse_has_previous());
   assert(view.browse_contact(0)->name == "Phone 000" && !view.browse_contact(4));
+  assert(view.choice_count(0) == 2 && view.preferred_choice(0) == 0);
+  assert(view.choice(0, 0).user == "Studio Desk" && view.choice(0, 0).account);
   assert(view.browse_contact(3)->kind == esphome::voip_stack::ContactKind::MEDIA_PLAYER);
   assert(view.choice_count(1) == 4 && view.preferred_choice(1) == SIZE_MAX);
   assert(view.choice_count(2) == 2 && view.preferred_choice(2) == SIZE_MAX);
@@ -77,6 +103,13 @@ int main(int argc, char **argv) {
   view.tick();
   assert(book.size() == 2 && book.at(0)->account_id == "ha:2");
   assert(!book.find_id("row-005", "ha") && !book.find_id("row-004", "ha:2"));
+  view.open_quick_choices("phone-001", "ha:2");
+  assert(view.choice_count(0) == 3 && view.preferred_choice(0) == 2);
+  view.browse_call("phone-001", refresh_scope, 1);
+  assert(phone.dialed.empty() && view.quick_choices_open());
+  view.browse_call("phone-001", view.browse_scope(), 1);
+  assert(phone.dialed == "sip:%2B39123@127.0.0.1" && phone.used == "ha:2");
+  phone.dialed.clear();
   view.browse_open();
   view.tick();
   assert(view.browse_contact(0)->name == "Phone 010");
@@ -134,5 +167,10 @@ int main(int argc, char **argv) {
   view.browse_open();
   view.browse_close();
   assert(view.pending());
+  view.configure_directory("127.0.0.1", std::stoi(argv[1]), "dc=test",
+                           "uid={username},ou=accounts,dc=test", "ha", false, true);
+  view.tick();
+  view.open_quick_choices("phone-001", "ha");
+  assert(!view.browsing() && book.size() == 2);
   view.release();
 }
