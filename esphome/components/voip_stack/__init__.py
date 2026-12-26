@@ -575,7 +575,7 @@ PHONEBOOK_CONTACT_SCHEMA = cv.Schema(
         cv.Optional(CONF_IP): cv.ipv4address,
         cv.Optional("route"): cv.string_strict,
         cv.Optional("contact_id"): cv.string_strict,
-        cv.Optional("kind"): cv.one_of("unknown", "esphome", "sip_account", "browser", "contact", "automation", "group", "service", lower=True),
+        cv.Optional("kind"): cv.one_of("unknown", "esphome", "sip_account", "browser", "contact", "automation", "group", "service", "media_player", lower=True),
         cv.Optional("account_id"): registration.account_id,
         cv.Optional("auto_blf"): cv.boolean,
         cv.Optional(CONF_PORT, default=5060): cv.port,
@@ -1278,7 +1278,7 @@ def _add_static_contacts(var, config):
             cg.add_define("USE_ESPHOME_VOIP_CONTACT_METADATA")
             kind = contact.get("kind", "unknown")
             enum = voip_stack_ns.enum("ContactKind", is_class=True)
-            values = {"esphome": "ESP", "sip_account": "SIP_ACCOUNT", "browser": "BROWSER", "contact": "CONTACT", "automation": "AUTOMATION", "group": "GROUP", "service": "SERVICE", "unknown": "UNKNOWN"}
+            values = {"esphome": "ESP", "sip_account": "SIP_ACCOUNT", "browser": "BROWSER", "contact": "CONTACT", "automation": "AUTOMATION", "group": "GROUP", "service": "SERVICE", "media_player": "MEDIA_PLAYER", "unknown": "UNKNOWN"}
             cg.add(var.add_contact(_static_contact_entry(contact, default_transport),
                 contact.get("contact_id", ""), getattr(enum, values[kind]), contact.get("account_id", ""),
                 contact.get("auto_blf", kind in ("esphome", "sip_account", "browser"))))

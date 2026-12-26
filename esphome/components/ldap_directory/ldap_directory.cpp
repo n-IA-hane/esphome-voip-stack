@@ -394,6 +394,7 @@ bool LdapDirectory::read_page_(Client &client, const Configuration &cfg, const s
   search.base_dn = cfg.base_dn;
   // Every directory row has a uid. LDAP container entries do not.
   search.filter = "(uid=*)";
+  search.attributes.emplace_back("voipService");
   search.attributes.emplace_back("voipSipAccount");
   search.attributes.emplace_back("voipNumberLabel");
   search.attributes.emplace_back("voipPreferredNumber");
@@ -419,6 +420,7 @@ bool LdapDirectory::read_page_(Client &client, const Configuration &cfg, const s
       contact.number = std::move(mapped.number);
       contact.route = mapped.uri.empty() ? std::move(mapped.user) : std::move(mapped.uri);
       contact.account_id = cfg.line;
+      contact.kind = voip_stack::contact_kind_from_string(mapped.kind);
       return true;
     }, static_cast<uint32_t>(deadline - now));
     if (!read || client.result_code() != 0) return false;
@@ -522,6 +524,7 @@ void LdapDirectory::worker_run_() {
     if (position != std::string::npos) dn.replace(position, token.size(), escape_dn_value(cfg.username));
     ok = client.bind(dn, cfg.password, this->timeout_ms_) && generation == this->generation_.load();
     Search search;
+    if (this->managed_by_ha_) search.attributes.emplace_back("voipService");
     search.base_dn = cfg.base_dn; search.filter = cfg.filter; search.size_limit = MAX_SEARCH_RESULTS;
 #ifdef USE_LDAP_DIRECTORY_QUICK_DIAL
     if (this->managed_by_ha_) search.attributes.emplace_back("voipQuickDialPosition");
@@ -570,9 +573,8 @@ void LdapDirectory::worker_run_() {
 #else
       contact.account_id = this->account_id_;
 #endif
-      contact.kind = kind == "esphome" ? voip_stack::ContactKind::ESP : kind == "sip_account" ? voip_stack::ContactKind::SIP_ACCOUNT :
-          kind == "browser" ? voip_stack::ContactKind::BROWSER : kind == "automation" ? voip_stack::ContactKind::AUTOMATION :
-          kind == "group" ? voip_stack::ContactKind::GROUP : kind == "service" ? voip_stack::ContactKind::SERVICE : voip_stack::ContactKind::CONTACT;
+      contact.kind = voip_stack::contact_kind_from_string(kind);
+      if (contact.kind == voip_stack::ContactKind::UNKNOWN) contact.kind = voip_stack::ContactKind::CONTACT;
       this->stage_contact_(std::move(contact));
       return true;
     }, this->timeout_ms_) && generation == this->generation_.load();

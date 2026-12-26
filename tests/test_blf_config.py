@@ -17,6 +17,11 @@ def test_blf_and_static_metadata_codegen(tmp_path, presence):
       contact_id: endpoint-desk
       kind: sip_account
       account_id: office
+    - name: Nest Cucina
+      route: '205'
+      ip: 127.0.0.1
+      kind: media_player
+      account_id: office
   on_blf_state:
     then:
       - logger.log: BLF changed
@@ -37,6 +42,7 @@ script:
     assert ("#define USE_ESPHOME_VOIP_PRESENCE" in defines) is presence
     assert "#define USE_ESPHOME_VOIP_MWI" not in defines
     assert "add_contact" in generated and "ContactKind::SIP_ACCOUNT" in generated
+    assert "ContactKind::MEDIA_PLAYER" in generated
     assert "get_blf_state_trigger" in generated and "PickupContactAction" in generated
 
 

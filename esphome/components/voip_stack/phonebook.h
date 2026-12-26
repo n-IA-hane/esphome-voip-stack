@@ -40,7 +40,7 @@ enum class ContactEndpointType : uint8_t {
   SIP,
 };
 
-enum class ContactKind : uint8_t { UNKNOWN, ESP, SIP_ACCOUNT, BROWSER, CONTACT, AUTOMATION, GROUP, SERVICE };
+enum class ContactKind : uint8_t { UNKNOWN, ESP, SIP_ACCOUNT, BROWSER, CONTACT, AUTOMATION, GROUP, SERVICE, MEDIA_PLAYER };
 inline ContactKind contact_kind_from_string(std::string_view value) {
   if (value == "esphome" || value == "esp") return ContactKind::ESP;
   if (value == "sip_account") return ContactKind::SIP_ACCOUNT;
@@ -49,6 +49,7 @@ inline ContactKind contact_kind_from_string(std::string_view value) {
   if (value == "automation") return ContactKind::AUTOMATION;
   if (value == "group") return ContactKind::GROUP;
   if (value == "service") return ContactKind::SERVICE;
+  if (value == "media_player") return ContactKind::MEDIA_PLAYER;
   return ContactKind::UNKNOWN;
 }
 

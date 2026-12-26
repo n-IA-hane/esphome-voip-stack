@@ -19,6 +19,9 @@ bool map_contact(const Entry &entry, const std::string &default_host, uint16_t d
   if (result.name.empty()) result.name = entry.first("cn");
   result.kind = entry.first("ou");
   std::transform(result.kind.begin(), result.kind.end(), result.kind.begin(), [](unsigned char c) { return std::tolower(c); });
+  // Managed media destinations retain the standard service OU and SIP route.
+  if (managed_by_ha && result.kind == "service" && entry.first("voipService") == "media")
+    result.kind = "media_player";
   const bool phone = result.kind == "phone" || result.kind == "sip_account" ||
                      result.kind == "esphome" || result.kind == "browser";
   result.number = entry.first("telephoneNumber");

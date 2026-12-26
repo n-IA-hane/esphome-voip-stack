@@ -34,6 +34,7 @@ int main(int argc, char **argv) {
   const auto &book = phone.book;
   assert(book.at(0)->id == "row-005" && book.at(0)->number == "+39005");
   assert(book.at(1)->id == "phone-001" && book.at(2)->id == "row-004" && book.at(3)->quick_dial_position == 64);
+  assert(book.at(3)->kind == esphome::voip_stack::ContactKind::MEDIA_PLAYER);
   assert(book.at(0)->route == book.at(2)->route);
   assert(!book.find_id(book.at(0)->route, "ha"));
   assert(book.find_id("row-004", "ha") == book.at(2));
@@ -52,6 +53,7 @@ int main(int argc, char **argv) {
   view.tick();
   assert(view.browse_count() == 4 && view.browse_has_next() && !view.browse_has_previous());
   assert(view.browse_contact(0)->name == "Phone 000" && !view.browse_contact(4));
+  assert(view.browse_contact(3)->kind == esphome::voip_stack::ContactKind::MEDIA_PLAYER);
   assert(view.choice_count(1) == 4 && view.preferred_choice(1) == SIZE_MAX);
   assert(view.choice_count(2) == 2 && view.preferred_choice(2) == SIZE_MAX);
   const std::string scope(view.browse_scope());

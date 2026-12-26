@@ -175,6 +175,20 @@ int main(int argc, char **argv) {
   assert(contact.uri == "sip:Living%20room@pbx.example.test" && contact.host == "pbx.example.test" && contact.port == 5060);
   entry.attributes[2].values[0] = "contact";
   assert(!map_contact(entry, "pbx.example.test", 5060, false, &contact));
+  Entry speaker{"uid=media.nest_cucina,ou=service,dc=voip",
+                {{"uid", {"media.nest_cucina"}}, {"displayName", {"Nest Cucina"}}, {"ou", {"service"}},
+                 {"labeledURI", {"sip:media.nest_cucina@pbx.example.test"}}}};
+  assert(map_contact(speaker, "pbx.example.test", 5060, false, &contact, true));
+  assert(contact.kind == "service");
+  speaker.attributes.push_back({"voipService", {"media"}});
+  assert(map_contact(speaker, "pbx.example.test", 5060, false, &contact));
+  assert(contact.kind == "service");
+  assert(map_contact(speaker, "pbx.example.test", 5060, false, &contact, true));
+  assert(contact.kind == "media_player" && contact.name == "Nest Cucina");
+  assert(contact.uri == "sip:media.nest_cucina@pbx.example.test");
+  speaker.attributes.back().values[0] = "unknown";
+  assert(map_contact(speaker, "pbx.example.test", 5060, false, &contact, true));
+  assert(contact.kind == "service");
   Entry no_name{"uid=opaque,dc=voip", {{"uid", {"opaque-stable-key"}}, {"telephoneNumber", {"101"}}}};
   assert(map_contact(no_name, "pbx.example.test", 5060, false, &contact));
   assert(contact.id == "opaque-stable-key" && contact.name == "101");

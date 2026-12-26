@@ -139,8 +139,14 @@ def answer_page(stream, uid, start, pages):
         request["cookie"] = cookie
         control["controlValue"] = encode(request)
         requested = set(map(str, packet["protocolOp"]["searchRequest"]["attributes"]))
-        assert {"voipSipAccount", "voipNumberLabel", "voipPreferredNumber"} <= requested
+        assert {"voipService", "voipSipAccount", "voipNumberLabel", "voipPreferredNumber"} <= requested
         rows = [response(mid, "searchResEntry", row=start + page * 4 + n) for n in range(4)]
+        speaker, _ = decode(rows[3], asn1Spec=LDAPMessage())
+        speaker_attrs = speaker["protocolOp"]["searchResEntry"]["attributes"]
+        speaker_attrs[4]["vals"][0] = "service"
+        speaker_attrs[5]["type"] = "voipservice"
+        speaker_attrs[5]["vals"][0] = "media"
+        rows[3] = encode(speaker)
         record, _ = decode(rows[1], asn1Spec=LDAPMessage())
         attrs = record["protocolOp"]["searchResEntry"]["attributes"]
         attrs[2]["vals"][1] = "+39123"
@@ -185,7 +191,7 @@ def answer_quick(stream, uid, positions):
     request["messageID"] = mid
     request["protocolOp"]["searchRequest"] = search_operation(
         "dc=test", "(|(telephoneNumber=*)(labeledURI=*))", SUBTREE, DEREF_NEVER,
-        ["uid", "cn", "displayName", "telephoneNumber", "labeledURI", "ou", "voipQuickDialPosition"],
+        ["uid", "cn", "displayName", "telephoneNumber", "labeledURI", "ou", "voipService", "voipQuickDialPosition"],
         256, 3, False, False, True)
     expected = encode(request)
     with stream.makefile("rb") as reader:
@@ -203,6 +209,10 @@ def answer_quick(stream, uid, positions):
         if position:
             attrs[5]["type"] = "voipquickdialposition"
             attrs[5]["vals"][0] = str(position)
+        if row == 3:
+            attrs[4]["vals"][0] = "service"
+            attrs[6]["type"] = "voipservice"
+            attrs[6]["vals"][0] = "media"
         stream.sendall(encode(record))
     stream.sendall(response(mid, "searchResDone"))
 
