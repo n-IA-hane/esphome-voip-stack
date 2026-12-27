@@ -191,6 +191,7 @@ struct SipTransport: SipPhoneTransport {
  std::atomic<bool> refer_media_waiting_{false};
  struct Mutex{};struct LockGuard{explicit LockGuard(Mutex&) {}};
  Mutex tcp_send_mutex_,tcp_tx_pending_mutex_;
+ AudioFormatList offer_rx_formats_;
  std::atomic<uint32_t> media_proposal_epoch_{0};
  bool fail_invite=false;
  struct Wire {std::string method,id,headers,body;};std::vector<Wire> wire;

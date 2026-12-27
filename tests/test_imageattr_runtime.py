@@ -100,6 +100,7 @@ using namespace esphome::voip_stack;
     code += block(header, 'struct RemoteMediaShape {') + ';\n'
     code += r'''
 struct SipTransport {
+ AudioFormatList offer_rx_formats_;
  CallVideoIntent video_call_intent_{},next_video_call_intent_{};
  AudioFormat selected_tx_format_,selected_rx_format_;
  uint8_t rtp_tx_payload_type_=96,rtp_rx_payload_type_=96;

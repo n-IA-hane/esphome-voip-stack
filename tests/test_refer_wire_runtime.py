@@ -171,7 +171,7 @@ def complete_invite_owner(code):
     code = code.replace(
         "struct SipTransport: SipPhoneTransport {",
         "struct SipTransport: SipPhoneTransport {\n"
-        "AudioFormatList offer_tx_formats_,offer_rx_formats_;\n"
+        "AudioFormatList offer_tx_formats_;\n"
         "void handle_tcp_peer_loss_(SipTcpFlow*,uint32_t=0);bool close_tcp_dialog_();\n"
         "unsigned connection_losses=0;void emit_connection_change_(bool){++connection_losses;}\n"
         "bool handle_reinvite_(const std::string&,const sockaddr_in&){assert(false);return false;}\n",

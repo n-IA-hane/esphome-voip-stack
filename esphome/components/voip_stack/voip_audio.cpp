@@ -582,7 +582,6 @@ void VoipStack::enqueue_rx_frame_(const TransportAudioFrame &frame) {
     this->rx_jitter_buffer_->reset();
   }
 
-  const auto before = this->rx_jitter_buffer_->counters();
   RtpJitterBuffer::Frame jitter_frame;
   jitter_frame.pcm = frame.pcm;
   jitter_frame.bytes = frame.bytes;
@@ -591,7 +590,8 @@ void VoipStack::enqueue_rx_frame_(const TransportAudioFrame &frame) {
   jitter_frame.has_metadata = frame.has_rtp_metadata;
   jitter_frame.source_changed = frame.source_changed;
   jitter_frame.format_packed = frame.format_packed;
-  if (this->rx_jitter_buffer_->push(jitter_frame)) {
+  RtpJitterBuffer::PushResult result;
+  if (this->rx_jitter_buffer_->push(jitter_frame, &this->media_rx_queue_depth_, &result)) {
 #ifdef USE_ESPHOME_VOIP_STACK_AUDIO_DEBUG
     this->debug_rx_startup_event_(RxStartupEvent::RX_ENQUEUE, revision);
 #endif
@@ -599,25 +599,12 @@ void VoipStack::enqueue_rx_frame_(const TransportAudioFrame &frame) {
       xTaskNotifyGive(this->rx_task_handle_);
     }
   }
-  const auto after = this->rx_jitter_buffer_->counters();
-  this->media_rx_queue_depth_.store(after.depth, std::memory_order_relaxed);
-  if (after.drops > before.drops) {
-    this->media_rx_queue_drops_.fetch_add(after.drops - before.drops, std::memory_order_relaxed);
+  if (result.drops != 0) {
+    this->media_rx_queue_drops_.fetch_add(result.drops, std::memory_order_relaxed);
 #ifdef USE_ESPHOME_VOIP_STACK_AUDIO_DEBUG
-    this->debug_rx_startup_event_(RxStartupEvent::FIRST_JITTER_DROP, revision, &after);
+    this->debug_rx_startup_event_(RxStartupEvent::FIRST_JITTER_DROP, revision, &result.on_drop);
 #endif
   }
-#ifdef USE_ESPHOME_VOIP_STACK_AUDIO_DEBUG
-  if (after.late > before.late) {
-    this->audio_debug_rx_late_frames_.fetch_add(after.late - before.late, std::memory_order_relaxed);
-  }
-  if (after.missing > before.missing) {
-    this->audio_debug_rx_missing_frames_.fetch_add(after.missing - before.missing, std::memory_order_relaxed);
-  }
-  if (after.duplicates > before.duplicates) {
-    this->audio_debug_rx_duplicate_frames_.fetch_add(after.duplicates - before.duplicates, std::memory_order_relaxed);
-  }
-#endif
 }
 
 void VoipStack::play_rx_frame_(const uint8_t *pcm, size_t bytes, SilenceReason silence_reason, TickType_t ticks_to_wait,
@@ -758,12 +745,9 @@ void VoipStack::rx_task_() {
     const auto read_result = this->rx_jitter_buffer_ != nullptr
                                  ? this->rx_jitter_buffer_->read_exchange(network_buffer, this->rx_jitter_frame_alloc_bytes_,
                                        nullptr, nullptr, nullptr, &network_bytes,
-                                       &source_changed, &format_packed)
+                                       &source_changed, &format_packed, &this->media_rx_queue_depth_)
                                  : RtpJitterBuffer::ReadResult::BUFFERING;
     if (this->rx_audio_revision_.load(std::memory_order_acquire) != revision) continue;
-    if (this->rx_jitter_buffer_ != nullptr) {
-      this->media_rx_queue_depth_.store(this->rx_jitter_buffer_->depth(), std::memory_order_relaxed);
-    }
 #ifdef USE_ESPHOME_VOIP_TONES
     const bool awaiting_audio = this->audible_rx_revision_.load(std::memory_order_acquire) != revision;
     const bool ringback = awaiting_audio && this->progress_tone_.load(std::memory_order_acquire) == ProgressTone::RINGBACK;
@@ -852,11 +836,6 @@ void VoipStack::rx_task_() {
         ulTaskNotifyTake(pdTRUE, frame_ticks);
         continue;
       }
-#ifdef USE_ESPHOME_VOIP_STACK_AUDIO_DEBUG
-      if (read_result == RtpJitterBuffer::ReadResult::MISSING) {
-        this->audio_debug_rx_missing_frames_.fetch_add(1, std::memory_order_relaxed);
-      }
-#endif
       // RTP notifications must not shorten the missing frame itself. Wait to
       // the one-frame deadline while still consuming wakeups; this preserves
       // playout cadence without adding a second speaker wait or task delay.
@@ -933,9 +912,6 @@ void VoipStack::reset_rx_audio_(bool preserve_playout) {
   this->media_rx_queue_drops_.store(0, std::memory_order_relaxed);
 #ifdef USE_ESPHOME_VOIP_STACK_AUDIO_DEBUG
   this->media_tx_queue_drop_bytes_.store(0, std::memory_order_relaxed);
-  this->audio_debug_rx_late_frames_.store(0, std::memory_order_relaxed);
-  this->audio_debug_rx_missing_frames_.store(0, std::memory_order_relaxed);
-  this->audio_debug_rx_duplicate_frames_.store(0, std::memory_order_relaxed);
   this->audio_debug_rx_silence_frames_.store(0, std::memory_order_relaxed);
   this->audio_debug_speaker_short_writes_.store(0, std::memory_order_relaxed);
 #endif

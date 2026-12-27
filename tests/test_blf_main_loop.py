@@ -17,7 +17,10 @@ def test_blf_loop_coalesces_and_bounds_work_without_a_duplicate_state_cache(tmp_
 using namespace esphome::voip_stack;
 struct SipTransport {BlfStateInfo rows[64];bool copy_blf_slot(size_t i,BlfStateInfo*out){*out=rows[i];return !out->contact_id.empty();}};
 struct VoipStack {
- std::unique_ptr<SipTransport>transport_=std::make_unique<SipTransport>();uint8_t blf_capacity_=64;
+ std::unique_ptr<SipTransport>transport_=std::make_unique<SipTransport>();struct Capacity {
+  unsigned checks=0;
+  operator size_t(){++checks;return 64;}
+ }blf_capacity_;
  std::atomic<bool>blf_notifications_requested_{false};std::atomic<SipTransport*>blf_event_owner_{nullptr};
  std::array<std::atomic<uint32_t>,2>blf_pending_{};unsigned wakes=0;
  struct Callbacks{unsigned count=0;std::function<void()>refill;void call(const BlfStateInfo&){++count;if(refill)refill();}}blf_callbacks_;
@@ -37,6 +40,9 @@ int main(){
  for(unsigned i=0;i<1000;++i)VoipStack::blf_callback_(&app,owner,i%64);
  assert(app.blf_callbacks_.count==0);app.pump_blf_events_();assert(app.blf_callbacks_.count==8);
  for(unsigned i=0;i<7;++i)app.pump_blf_events_();assert(app.blf_callbacks_.count==64&&app.blf_pending_[0]==0&&app.blf_pending_[1]==0);
+ app.blf_capacity_.checks=0;
+ for(unsigned i=0;i<1000;++i)app.pump_blf_events_();
+ assert(app.blf_capacity_.checks==0&&app.blf_callbacks_.count==64);
  app.blf_callbacks_.refill=[&]{VoipStack::blf_callback_(&app,owner,0);};
  VoipStack::blf_callback_(&app,owner,0);app.pump_blf_events_();assert(app.blf_callbacks_.count==65&&app.blf_pending_[0]==1);
  app.blf_callbacks_.refill=nullptr;app.pump_blf_events_();assert(app.blf_callbacks_.count==66);

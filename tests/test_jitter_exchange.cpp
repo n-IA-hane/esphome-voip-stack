@@ -227,7 +227,39 @@ template<size_t Capacity> void alignment_case(size_t storage_offset, size_t outp
   forbid_allocation = false;
 }
 
+void queue_publication() {
+  alignas(4) std::array<uint8_t, 4 * 640> storage{};
+  alignas(4) std::array<uint8_t, 640> spare{}, packet{};
+  RtpJitterBuffer jitter(storage.data(), 640, 4, 1);
+  uint8_t *out = spare.data();
+  RtpJitterBuffer::Frame frame{packet.data(), 640, 0, 0, true};
+  RtpJitterBuffer::PushResult result;
+  std::atomic<uint32_t> depth{0};
+  auto read = [&]() {
+    return jitter.read_exchange(out, 640, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &depth);
+  };
+  const unsigned start = esphome::locks;
+  for (; frame.sequence < 1000; ++frame.sequence) {
+    assert(jitter.push(frame, &depth, &result) && depth == 1 && result.drops == 0);
+    assert(read() == Result::FRAME && depth == 0);
+  }
+  assert(esphome::locks - start == 2000);
+  frame.sequence = 999;
+  assert(!jitter.push(frame, &depth, &result) && depth == 0 && result.drops == 0);
+  frame.sequence = 1001;
+  assert(jitter.push(frame, &depth, &result) && depth == 1);
+  assert(!jitter.push(frame, &depth, &result) && depth == 1 && result.drops == 0);
+  assert(read() == Result::MISSING && depth == 1);
+  frame.sequence = 1100;
+  assert(jitter.push(frame, &depth, &result) && depth == 1 && result.drops == 1);
+  assert(read() == Result::FRAME && depth == 0);
+  assert(read() == Result::BUFFERING && depth == 0);
+  const auto counters = jitter.counters();
+  assert(counters.late == 1 && counters.duplicates == 1 && counters.missing == 1 && counters.drops == 1);
+}
+
 int main() {
+  queue_publication();
   smaller_spare_preserves_copy_contract();
   copy_fallback_preserves_invalid_capacity_and_oversize_results();
   rotation_and_reset();

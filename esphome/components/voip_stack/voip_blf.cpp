@@ -38,6 +38,7 @@ void VoipStack::blf_callback_(void *context, SipTransport *owner, size_t slot) {
 void VoipStack::pump_blf_events_() {
   std::array<uint32_t, 2> pending{{this->blf_pending_[0].exchange(0, std::memory_order_acq_rel),
       this->blf_pending_[1].exchange(0, std::memory_order_acq_rel)}};
+  if ((pending[0] | pending[1]) == 0) return;
   auto *owner = this->blf_event_owner_.load(std::memory_order_acquire);
   if (owner == nullptr || this->transport_.get() != owner) return;
   uint8_t budget = 8;

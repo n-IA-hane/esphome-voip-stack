@@ -60,7 +60,7 @@ def delayed_source(*, registered=False):
     declarations = declarations.replace("const char *direction) const;", 'const char *direction = "sendrecv") const;')
     declarations = declarations.replace("const AudioSdpDirection *audio_direction) const;", "const AudioSdpDirection *audio_direction = nullptr) const;")
     code = code.replace(" uint16_t sip_port_=5060;", declarations + r'''
- AudioFormatList offer_tx_formats_,offer_rx_formats_;int media_config_lock_=0;
+ AudioFormatList offer_tx_formats_;int media_config_lock_=0;
  PcmReceiveConverter pcm_receive_converter_;
  // Production prepares the receiver only while its negotiated format is valid.
  bool prepare_media_path(){return !selected_rx_format_.is_valid()||pcm_receive_converter_.prepare(negotiated_rx_payloads_,selected_rx_format_);}

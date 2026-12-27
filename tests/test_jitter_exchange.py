@@ -17,8 +17,8 @@ def build_exchange(folder, source):
     (helper.parent / "defines.h").write_text("#pragma once\n")
     helper.write_text(
         "#pragma once\n#include <mutex>\n"
-        "namespace esphome {using Mutex=std::mutex;struct LockGuard {"
-        "std::lock_guard<Mutex> guard;explicit LockGuard(Mutex&m):guard(m){}};}\n"
+        "namespace esphome {inline unsigned locks=0;using Mutex=std::mutex;struct LockGuard {"
+        "std::lock_guard<Mutex> guard;explicit LockGuard(Mutex&m):guard(m){++locks;}};}\n"
     )
     binary = folder / "exchange"
     result = subprocess.run(

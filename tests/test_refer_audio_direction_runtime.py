@@ -22,7 +22,7 @@ def source():
  std::atomic<bool>rtp_running_{true},rtp_task_terminate_{false},rtp_task_quiesced_{false},rtp_ssrc_latched_{false};
  std::atomic<uint32_t>rtp_timestamp_{10000},rtp_tx_packets_{0},rtp_tx_bytes_{0},rtp_rx_packets_{0},rtp_rx_bytes_{0},rtp_rx_datagrams_{0};
  std::atomic<uint32_t>latched_rtp_ip_v4_{0},latched_rtp_ssrc_{0};std::atomic<uint16_t>latched_rtp_port_{0},rtp_sequence_{100};
- uint32_t rtp_ssrc_=1234;int rtp_socket_=-1;size_t udp_max_payload_=1200;AudioFormatList offer_rx_formats_;
+ uint32_t rtp_ssrc_=1234;int rtp_socket_=-1;size_t udp_max_payload_=1200;
  enum class MediaLifecyclePhase {IDLE,ACTIVE,CLEANING,SHUTTING_DOWN};
  std::atomic<MediaLifecyclePhase>media_lifecycle_phase_{MediaLifecyclePhase::ACTIVE};
  void*rtp_cleanup_done_=nullptr,*rtp_task_done_=nullptr;
@@ -71,7 +71,7 @@ int main(int argc,char**argv){
  s.call_id_="original";s.local_tag_="local";s.remote_tag_="remote";s.local_uri_="<sip:room@127.0.0.1>";
  s.remote_uri_="<sip:pbx@127.0.0.1>";s.remote_ip_v4_=INADDR_LOOPBACK;s.remote_sip_port_=5060;
  AudioFormat pcm;pcm.sample_rate=16000;pcm.frame_ms=10;RtpAudioPayloads payloads;assert(payloads.add(96,pcm));
- s.set_media_config_(pcm,pcm,96,96,&payloads);s.offer_rx_formats_.formats[0]=pcm;
+ s.offer_rx_formats_.formats[0]=pcm;s.set_media_config_(pcm,pcm,96,96,&payloads);
  const bool send=direction=="sendonly",receive=direction=="recvonly";
  s.audio_send_enabled_=send;s.audio_receive_enabled_=receive;
  s.rtp_socket_=socket(AF_INET,SOCK_DGRAM,0);const int peer=socket(AF_INET,SOCK_DGRAM,0);assert(s.rtp_socket_>=0&&peer>=0);

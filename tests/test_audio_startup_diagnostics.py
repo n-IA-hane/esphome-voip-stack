@@ -117,8 +117,7 @@ struct VoipStack {
  void enqueue_rx_frame_(const TransportAudioFrame&);
 #ifdef USE_ESPHOME_VOIP_STACK_AUDIO_DEBUG
  std::atomic<uint32_t> media_tx_queue_drop_bytes_{0};
- std::atomic<uint32_t> audio_debug_rx_late_frames_{0},audio_debug_rx_missing_frames_{0};
- std::atomic<uint32_t> audio_debug_rx_duplicate_frames_{0},audio_debug_rx_silence_frames_{0};
+ std::atomic<uint32_t> audio_debug_rx_silence_frames_{0};
  std::atomic<uint32_t> audio_debug_speaker_short_writes_{0};
 '''
         + declarations

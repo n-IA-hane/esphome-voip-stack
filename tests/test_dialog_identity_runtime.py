@@ -17,7 +17,7 @@ COMPONENT = ROOT / 'esphome/components/voip_stack'
 def dialog_identity_binary(tmp_path_factory):
     path = tmp_path_factory.mktemp('dialog-identity')
     code = wire_source()
-    code = code.replace(' uint16_t sip_port_=5060;', ' AudioFormatList offer_tx_formats_,offer_rx_formats_;\n uint16_t sip_port_=5060;')
+    code = code.replace(' uint16_t sip_port_=5060;', ' AudioFormatList offer_tx_formats_;\n uint16_t sip_port_=5060;')
     code = code.replace('const RtpAudioPayloads*p){', 'const RtpAudioPayloads*p=nullptr){').replace('negotiated_rx_payloads_=*p;', 'if(p)negotiated_rx_payloads_=*p;')
     code = code.replace('const std::string&,uint32_t,bool){return true;}', 'const std::string&,uint32_t,bool=false){return true;}')
     source = read_production_source(COMPONENT / 'sip_transport.cpp')

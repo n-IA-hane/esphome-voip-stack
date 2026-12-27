@@ -83,6 +83,19 @@ int main(int argc,char**argv){
   assert(!s.received_audio_format_(100,&f,packet.data(),2016));
   assert(!s.received_audio_format_(100,&f,packet.data(),2037));
   assert(!s.received_audio_format_(126,&f,packet.data(),320));
+  // Retire PT 96 and move PT 100 to the front. Each keeps its own duration limit.
+  auto retained=s.accepted;
+  RtpAudioPayloads active;assert(active.add(100,pcm(48000,10)));
+  assert(retained.activate_known_set(active));
+  s.offer_rx_formats_.count=5; // Remove only the 48 kHz, 20 ms variant.
+  s.commit_audio_config_(s.tx,s.rx,s.tx_pt,s.rx_pt,&retained,true,true);
+  assert(!s.accepted.find(96,&f)&&s.accepted.find_known(96,&f)&&f==pcm(16000,10));
+  assert(s.received_audio_format_(96,&f,packet.data(),640)&&f==pcm(16000,20));
+  assert(!s.received_audio_format_(96,&f,packet.data(),672));
+  assert(s.received_audio_format_(100,&f,packet.data(),960)&&f==pcm(48000,10));
+  assert(!s.received_audio_format_(100,&f,packet.data(),1920));
+  s.offer_rx_formats_.count=6;
+  assert(s.learn_remote_rtp_from_sdp_(peer,0xc0000214));
  }
  const auto configured=configured_decoded_receive_formats(s.accepted,s.offer_rx_formats_,RTP_AUDIO_RECEIVE_PAYLOAD_BYTES);
  assert(audio_format_list_contains(configured,pcm(16000,10)));

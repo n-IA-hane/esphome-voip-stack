@@ -129,6 +129,7 @@ int main(int argc,char**argv){
  const bool renegotiate=std::string(argv[1])=="renegotiate";bool changed=false;
  SipTransport dut;dut.audio.frame_ms=10;dut.audio.sample_rate=16000;
  dut.offer_rx_formats_.count=1;dut.offer_rx_formats_.formats[0]=dut.audio;assert(dut.negotiated_rx_payloads_.add(96,dut.audio));
+ dut.negotiated_rx_payloads_.prepare_pcm_limits(dut.offer_rx_formats_);
  dut.dtmf_tx_format_.clock=same?16000:8000;
  dut.rtp_socket_=socket(AF_INET,SOCK_DGRAM,0);int peer=socket(AF_INET,SOCK_DGRAM,0);assert(peer>=0&&dut.rtp_socket_>=0);
  dut.rtp_port_=bind_udp(dut.rtp_socket_);dut.remote_rtp_port_=bind_udp(peer);

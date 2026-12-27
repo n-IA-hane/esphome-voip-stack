@@ -24,6 +24,9 @@ void SipTransport::set_media_config_(const AudioFormat &tx, const AudioFormat &r
 void SipTransport::commit_audio_config_(const AudioFormat &tx, const AudioFormat &rx,
                                         uint8_t tx_payload_type, uint8_t rx_payload_type,
                                         const RtpAudioPayloads *rx_payloads, bool send, bool receive) {
+  RtpAudioPayloads prepared = rx_payloads != nullptr ? *rx_payloads : RtpAudioPayloads{};
+  if (rx_payloads == nullptr && rx.is_valid()) prepared.add(rx_payload_type, rx);
+  prepared.prepare_pcm_limits(this->offer_rx_formats_);
   portENTER_CRITICAL(&this->media_config_lock_);
   this->selected_tx_format_ = tx;
   this->selected_rx_format_ = rx;
@@ -31,8 +34,7 @@ void SipTransport::commit_audio_config_(const AudioFormat &tx, const AudioFormat
   this->audio_receive_enabled_.store(receive && rx.is_valid(), std::memory_order_release);
   this->rtp_tx_payload_type_ = tx_payload_type;
   this->rtp_rx_payload_type_ = rx_payload_type;
-  this->negotiated_rx_payloads_ = rx_payloads != nullptr ? *rx_payloads : RtpAudioPayloads{};
-  if (rx_payloads == nullptr && rx.is_valid()) this->negotiated_rx_payloads_.add(rx_payload_type, rx);
+  this->negotiated_rx_payloads_ = prepared;
   portEXIT_CRITICAL(&this->media_config_lock_);
 #ifdef USE_ESPHOME_VOIP_STACK_VIDEO_HOSTED_AUDIO_PACING
   if (this->video_session_ != nullptr)
@@ -181,10 +183,11 @@ bool SipTransport::received_audio_format_(uint8_t pt, AudioFormat *format,
                                           const uint8_t *payload, size_t payload_bytes) const {
   if (!this->audio_receive_enabled_.load(std::memory_order_acquire)) return false;
   AudioFormat mapping;
+  uint16_t pcm_max_ms = 0;
   portENTER_CRITICAL(&this->media_config_lock_);
   // Keep already admitted retired mappings ready for in-flight RTP across a
   // new answer (RFC 3264 section 8.3.2); only the active prefix is advertised.
-  const bool found = this->negotiated_rx_payloads_.find_known(pt, &mapping);
+  const bool found = this->negotiated_rx_payloads_.find_known(pt, &mapping, &pcm_max_ms);
   portEXIT_CRITICAL(&this->media_config_lock_);
   if (!found) return false;
   if (payload == nullptr) {
@@ -198,16 +201,9 @@ bool SipTransport::received_audio_format_(uint8_t pt, AudioFormat *format,
     const uint64_t scaled_frames = (payload_bytes / sample_bytes) * 1000ULL;
     if (scaled_frames % mapping.sample_rate != 0) return false;
     const uint64_t duration = scaled_frames / mapping.sample_rate;
-    uint16_t maximum = 0;
-    for (uint8_t i = 0; i < this->offer_rx_formats_.count; ++i) {
-      const auto &candidate = this->offer_rx_formats_.formats[i];
-      if (candidate.is_valid() && audio_formats_share_rtp_mapping(candidate, mapping) &&
-          audio_format_rtp_encoding(candidate, RTP_AUDIO_RECEIVE_PAYLOAD_BYTES) != nullptr)
-        maximum = std::max(maximum, candidate.frame_ms);
-    }
     // ptime is a preference. Admit smaller integral PCM quanta within the
     // declared receive envelope; DSP storage is prepared at its maximum.
-    if (duration == 0 || duration > maximum) return false;
+    if (duration == 0 || duration > pcm_max_ms) return false;
     mapping.frame_ms = static_cast<uint16_t>(duration);
     if (!mapping.is_valid()) return false;
     if (format != nullptr) *format = mapping;

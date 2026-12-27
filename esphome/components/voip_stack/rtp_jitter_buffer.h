@@ -7,6 +7,7 @@
 
 #ifdef USE_ESP32
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -47,7 +48,13 @@ class RtpJitterBuffer {
   RtpJitterBuffer(uint8_t *storage, size_t frame_capacity, uint8_t slots, uint8_t prebuffer);
 
   void reset();
-  bool push(const Frame &frame);
+  struct PushResult {
+    uint32_t drops{0};
+#ifdef USE_ESPHOME_VOIP_STACK_AUDIO_DEBUG
+    Counters on_drop{};
+#endif
+  };
+  bool push(const Frame &frame, std::atomic<uint32_t> *depth = nullptr, PushResult *result = nullptr);
   ReadResult read(uint8_t *out, size_t capacity, uint16_t *sequence = nullptr,
                   uint32_t *timestamp = nullptr, bool *has_metadata = nullptr,
                   size_t *actual_bytes = nullptr,
@@ -61,7 +68,8 @@ class RtpJitterBuffer {
   ReadResult read_exchange(uint8_t *&out, size_t capacity, uint16_t *sequence = nullptr,
                   uint32_t *timestamp = nullptr, bool *has_metadata = nullptr,
                   size_t *actual_bytes = nullptr,
-                  bool *source_changed = nullptr, uint32_t *format_packed = nullptr);
+                  bool *source_changed = nullptr, uint32_t *format_packed = nullptr,
+                  std::atomic<uint32_t> *depth = nullptr);
   // Check bases and stride against the original allocator's word alignment.
   // This does not verify exclusive ownership or membership in the slot pool.
   bool has_exchange_alignment(const uint8_t *out) const {
@@ -88,7 +96,8 @@ class RtpJitterBuffer {
   static int16_t sequence_delta_(uint16_t sequence, uint16_t reference) {
     return static_cast<int16_t>(sequence - reference);
   }
-  ReadResult read_(uint8_t *out, size_t capacity, uint16_t *sequence,
+  bool push_locked_(const Frame &frame);
+  ReadResult read_locked_(uint8_t *out, size_t capacity, uint16_t *sequence,
                    uint32_t *timestamp, bool *has_metadata, size_t *actual_bytes,
                    bool *source_changed, uint32_t *format_packed, uint8_t **exchange);
   void clear_slots_();
@@ -160,12 +169,30 @@ inline void RtpJitterBuffer::reset() {
   this->counters_ = {};
 }
 
-inline bool RtpJitterBuffer::push(const Frame &frame) {
+inline bool RtpJitterBuffer::push(const Frame &frame, std::atomic<uint32_t> *depth, PushResult *result) {
+  if (result != nullptr) result->drops = 0;
   if (this->slot_count_ == 0 || frame.pcm == nullptr || frame.bytes == 0 || frame.bytes > this->frame_capacity_) {
     return false;
   }
 
   LockGuard lock(this->mutex_);
+  const uint32_t before = this->counters_.drops;
+  const bool accepted = this->push_locked_(frame);
+  // Publish before unlocking so a concurrent consumer cannot publish an older depth last.
+  if (depth != nullptr) depth->store(this->valid_count_, std::memory_order_relaxed);
+  if (result != nullptr) {
+    result->drops = this->counters_.drops - before;
+#ifdef USE_ESPHOME_VOIP_STACK_AUDIO_DEBUG
+    if (result->drops != 0) {
+      result->on_drop = this->counters_;
+      result->on_drop.depth = this->valid_count_;
+    }
+#endif
+  }
+  return accepted;
+}
+
+inline bool RtpJitterBuffer::push_locked_(const Frame &frame) {
   uint16_t sequence = frame.sequence;
   if (!frame.has_metadata) {
     sequence = this->next_sequence_valid_ ? static_cast<uint16_t>(this->next_sequence_ + this->valid_count_) : 0;
@@ -245,21 +272,25 @@ inline RtpJitterBuffer::ReadResult RtpJitterBuffer::read(uint8_t *out, size_t ca
                                                          uint32_t *timestamp, bool *has_metadata,
                                                          size_t *actual_bytes,
                                                          bool *source_changed, uint32_t *format_packed) {
-  return this->read_(out, capacity, sequence, timestamp, has_metadata, actual_bytes,
-                     source_changed, format_packed, nullptr);
+  LockGuard lock(this->mutex_);
+  return this->read_locked_(out, capacity, sequence, timestamp, has_metadata, actual_bytes,
+                            source_changed, format_packed, nullptr);
 }
 
 inline RtpJitterBuffer::ReadResult RtpJitterBuffer::read_exchange(uint8_t *&out, size_t capacity, uint16_t *sequence,
                                                          uint32_t *timestamp, bool *has_metadata,
                                                          size_t *actual_bytes,
-                                                         bool *source_changed, uint32_t *format_packed) {
-  if (capacity != this->frame_capacity_ || !this->has_exchange_alignment(out))
-    return this->read(out, capacity, sequence, timestamp, has_metadata, actual_bytes, source_changed, format_packed);
-  return this->read_(out, capacity, sequence, timestamp, has_metadata, actual_bytes,
-                     source_changed, format_packed, &out);
+                                                         bool *source_changed, uint32_t *format_packed,
+                                                         std::atomic<uint32_t> *depth) {
+  uint8_t **exchange = capacity == this->frame_capacity_ && this->has_exchange_alignment(out) ? &out : nullptr;
+  LockGuard lock(this->mutex_);
+  const auto result = this->read_locked_(out, capacity, sequence, timestamp, has_metadata, actual_bytes,
+                                        source_changed, format_packed, exchange);
+  if (depth != nullptr) depth->store(this->valid_count_, std::memory_order_relaxed);
+  return result;
 }
 
-inline RtpJitterBuffer::ReadResult RtpJitterBuffer::read_(uint8_t *out, size_t capacity, uint16_t *sequence,
+inline RtpJitterBuffer::ReadResult RtpJitterBuffer::read_locked_(uint8_t *out, size_t capacity, uint16_t *sequence,
                                                          uint32_t *timestamp, bool *has_metadata,
                                                          size_t *actual_bytes,
                                                          bool *source_changed, uint32_t *format_packed, uint8_t **exchange) {
@@ -267,7 +298,6 @@ inline RtpJitterBuffer::ReadResult RtpJitterBuffer::read_(uint8_t *out, size_t c
     return ReadResult::BUFFERING;
   }
 
-  LockGuard lock(this->mutex_);
   if (!this->next_sequence_valid_ || this->buffering_) {
     if (this->next_sequence_valid_ && this->valid_count_ >= this->prebuffer_) {
       this->buffering_ = false;

@@ -46,7 +46,6 @@ struct VoipStack{
  std::atomic<CallState>call_state_{CallState::IN_CALL};RtpJitterBuffer*rx_jitter_buffer_=nullptr;
  size_t rx_jitter_frame_alloc_bytes_=4;void*rx_task_handle_=reinterpret_cast<void*>(1);
  std::atomic<uint32_t>media_rx_queue_depth_{0},media_rx_queue_drops_{0};
- std::atomic<uint32_t>audio_debug_rx_late_frames_{0},audio_debug_rx_missing_frames_{0},audio_debug_rx_duplicate_frames_{0};
  AudioFormat get_current_rx_audio_format_(){return {};}
  void enqueue_rx_frame_(const TransportAudioFrame&);
 ''' + declarations + '\n};\n' + methods + r'''

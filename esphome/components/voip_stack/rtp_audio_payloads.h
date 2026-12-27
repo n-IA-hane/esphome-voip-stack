@@ -71,6 +71,7 @@ struct RtpAudioPayloads {
   struct Entry {
     AudioFormat format;
     uint8_t payload_type{0};
+    uint16_t pcm_max_ms{0};
   };
   Entry entries[VOIP_STACK_MAX_AUDIO_FORMATS]{};
   uint8_t count{0};
@@ -99,12 +100,32 @@ struct RtpAudioPayloads {
     return false;
   }
 
-  bool find_known(uint8_t pt, AudioFormat *format) const {
+  // Prepare all admitted mappings, including retired aliases for in-flight RTP.
+  // Keep the negotiated ptime in format independent of this local limit.
+  void prepare_pcm_limits(const AudioFormatList &configured) {
+    const uint8_t limit = this->known_count > this->count ? this->known_count : this->count;
+    if (limit > VOIP_STACK_MAX_AUDIO_FORMATS) return;
+    for (uint8_t i = 0; i < limit; ++i) {
+      auto &entry = this->entries[i];
+      entry.pcm_max_ms = 0;
+      if (entry.format.codec != AudioCodec::PCM) continue;
+      for (uint8_t j = 0; j < configured.count; ++j) {
+        const auto &candidate = configured.formats[j];
+        if (candidate.frame_ms > entry.pcm_max_ms && candidate.is_valid() &&
+            audio_formats_share_rtp_mapping(candidate, entry.format) &&
+            audio_format_rtp_encoding(candidate, RTP_AUDIO_RECEIVE_PAYLOAD_BYTES) != nullptr)
+          entry.pcm_max_ms = candidate.frame_ms;
+      }
+    }
+  }
+
+  bool find_known(uint8_t pt, AudioFormat *format, uint16_t *pcm_max_ms = nullptr) const {
     const uint8_t limit = this->known_count > this->count ? this->known_count : this->count;
     if (limit > VOIP_STACK_MAX_AUDIO_FORMATS) return false;
     for (uint8_t i = 0; i < limit; ++i) {
       if (this->entries[i].payload_type == pt) {
         if (format != nullptr) *format = this->entries[i].format;
+        if (pcm_max_ms != nullptr) *pcm_max_ms = this->entries[i].pcm_max_ms;
         return true;
       }
     }
