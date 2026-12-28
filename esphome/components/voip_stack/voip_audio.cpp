@@ -288,15 +288,8 @@ void VoipStack::tx_task_() {
     } else {
       const size_t converted = this->tx_pcm_converter_.convert_to(
           native, target, audio_chunk, frame_bytes, this->tx_converted_chunk_, this->tx_converted_chunk_alloc_bytes_);
-      // The DSP's initial filter delay can produce a shorter first packet.
-      // Leading silence preserves the negotiated packet duration and clock.
-      const size_t expected = target.nominal_frame_bytes();
-      if (converted != 0 && converted <= expected) {
-        if (converted < expected) {
-          std::memmove(this->tx_converted_chunk_ + expected - converted, this->tx_converted_chunk_, converted);
-          std::memset(this->tx_converted_chunk_, 0, expected - converted);
-        }
-        this->send_chunk_(this->tx_converted_chunk_, expected, consumed_context);
+      if (converted != 0) {
+        this->send_chunk_(this->tx_converted_chunk_, converted, consumed_context);
       } else
         this->media_tx_queue_drops_.fetch_add(1, std::memory_order_relaxed);
     }

@@ -100,7 +100,7 @@ class PcmReceiveConverter {
       esp_audio_libs::resampler::ResamplerConfiguration config{
           static_cast<float>(source.sample_rate), static_cast<float>(target.sample_rate),
           16, 16, source.channels, false, false, 16, 16};
-      if (!entry.converter->initialize(config)) {
+      if (!entry.converter->prepare(config)) {
         entry.converter.reset();
         return rollback();
       }
@@ -141,7 +141,7 @@ class PcmReceiveConverter {
       esp_audio_libs::resampler::ResamplerConfiguration config{
           static_cast<float>(source.sample_rate), static_cast<float>(target.sample_rate),
           16, 16, source.channels, false, false, 16, 16};
-      if (!entry.converter->initialize(config)) return false;
+      if (!entry.converter->prepare(config)) return false;
     }
     return true;
   }
@@ -158,10 +158,7 @@ class PcmReceiveConverter {
       auto &entry = this->entries_[i];
       if (!same_decoded_audio_geometry(source, entry.format) ||
           !same_decoded_audio_geometry(target, entry.target) || source.frame_ms > entry.format.frame_ms) continue;
-      const auto result = entry.converter->resample(
-          pcm, output, source.nominal_frame_samples(), target.nominal_frame_samples(), 0.0f);
-      if (result.frames_used != source.nominal_frame_samples()) return 0;
-      return result.frames_generated * target.channels * sizeof(int16_t);
+      return entry.converter->convert_frame(pcm, output, source, target);
     }
     return 0;
   }
@@ -182,10 +179,7 @@ class PcmReceiveConverter {
       AudioFormat packet_target = this->target_;
       packet_target.frame_ms = source.frame_ms;
       if (capacity < packet_target.nominal_frame_bytes()) return 0;
-      const auto result = entry.converter->resample(
-          pcm, output, source.nominal_frame_samples(), packet_target.nominal_frame_samples(), 0.0f);
-      if (result.frames_used != source.nominal_frame_samples()) return 0;
-      return result.frames_generated * this->target_.channels * sizeof(int16_t);
+      return entry.converter->convert_frame(pcm, output, source, packet_target);
     }
     return 0;
   }
@@ -206,12 +200,35 @@ class PcmReceiveConverter {
       RAMAllocator<uint8_t>().deallocate(static_cast<uint8_t *>(value), 0);
     }
 #endif
-    void reset() {
-      if (this->resampler_ != nullptr) {
-        esp_audio_libs::art_resampler::resampleReset(this->resampler_);
-        esp_audio_libs::art_resampler::resampleAdvancePosition(this->resampler_, this->number_of_taps_ / 2.0f);
-      }
+    bool prepare(esp_audio_libs::resampler::ResamplerConfiguration &config) {
+      if (!this->initialize(config) || this->resampler_ == nullptr) return false;
+      // The final output must consume the last input, even when downsampling.
+      // Centre its position in that input interval, away from rounding boundaries.
+      const float step = config.source_sample_rate / config.target_sample_rate;
+      this->phase_ = step - 0.5f * std::min(step, 1.0f);
+      this->reset();
+      return true;
     }
+
+    void reset() {
+      esp_audio_libs::art_resampler::resampleReset(this->resampler_);
+      esp_audio_libs::art_resampler::resampleAdvancePosition(this->resampler_, this->phase_);
+    }
+
+    size_t convert_frame(const uint8_t *pcm, uint8_t *output, const AudioFormat &source, const AudioFormat &target) {
+      const auto in = source.nominal_frame_samples();
+      const auto out = target.nominal_frame_samples();
+      // Both blocks span exactly the same time. Correct fractional drift over
+      // the next packet without discarding input or resetting the FIR history.
+      const float error = this->phase_ - esp_audio_libs::art_resampler::resampleGetPosition(this->resampler_);
+      this->sample_ratio_ = static_cast<float>(out) / (static_cast<float>(in) + error);
+      const auto result = this->resample(pcm, output, in, out, 0.0f);
+      if (result.frames_used != in || result.frames_generated != out) return 0;
+      return out * target.channels * sizeof(int16_t);
+    }
+
+   private:
+    float phase_{0.0f};
   };
   struct Entry {
     AudioFormat format;

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep the audio clock continuous when the microphone and the negotiated
+  PCM stream use different sample rates. Converting 16 kHz to 48 kHz could
+  discard a whole packet about every ten seconds. Receive and transmit now
+  keep the filter history and produce the exact packet length from the start.
 - Set `caller_images: true` on a display phone to receive a caller's
   picture link with the incoming SIP call, even without LDAP. The display
   can use it while the same peer is on the line. See

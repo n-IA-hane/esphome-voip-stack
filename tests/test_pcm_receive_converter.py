@@ -142,27 +142,38 @@ int main(){
  AudioFormatList variants;variants.count=2;variants.formats[0]=ten;variants.formats[1]=twenty;
  PcmReceiveConverter converter;assert(converter.prepare(variants,target));
  const unsigned contexts=allocations;
- // Independent official DSP owner, one stream with runtime input/output counts.
- esp_audio_libs::resampler::Resampler reference(320,960);
+ // Use a continuous, periodic DSP reference at the centre of each
+ // output sample. Retain the filter delay on both paths. Limiting the
+ // reference to two periods avoids the library's long-run float drift.
+ struct Reference : esp_audio_libs::resampler::Resampler {
+   using Resampler::Resampler;
+   void start() {
+     esp_audio_libs::art_resampler::resampleReset(resampler_);
+     esp_audio_libs::art_resampler::resampleAdvancePosition(resampler_,1.f/6);
+   }
+ } reference(1600,4800);
  esp_audio_libs::resampler::ResamplerConfiguration configuration{16000,48000,16,16,1,false,false,16,16};
  assert(reference.initialize(configuration));
- std::vector<int16_t> observed,expected;unsigned position=0;
+ reference.start();
+ std::vector<int16_t> observed,expected(4800),wave(1600);unsigned position=0;
+ for(unsigned i=0;i<800;++i)
+  wave[i]=wave[i+800]=int16_t(10000*std::sin(2*3.141592653589793*660*i/16000));
+ const auto result=reference.resample(reinterpret_cast<const uint8_t*>(wave.data()),
+     reinterpret_cast<uint8_t*>(expected.data()),wave.size(),expected.size(),0.0f);
+ assert(result.frames_used==wave.size() && result.frames_generated==expected.size());
  const unsigned durations[]={10,5,16,20,1,10};
  for(unsigned packet=0;packet<48;++packet){
   auto source_format=ten;source_format.frame_ms=durations[packet%6];
-  std::vector<int16_t> source(source_format.nominal_frame_samples()),actual(960),golden(960);
-  for(unsigned i=0;i<source.size();++i)source[i]=int16_t(10000*std::sin(2*3.141592653589793*660*(position+i)/16000));
+  std::vector<int16_t> source(source_format.nominal_frame_samples()),actual(960);
+  for(unsigned i=0;i<source.size();++i)source[i]=wave[(position+i)%800];
   position+=source.size();
   const auto produced=converter.convert(source_format,reinterpret_cast<const uint8_t*>(source.data()),source.size()*2,
                                        reinterpret_cast<uint8_t*>(actual.data()),actual.size()*2);
-  const auto result=reference.resample(reinterpret_cast<const uint8_t*>(source.data()),reinterpret_cast<uint8_t*>(golden.data()),
-                                       source.size(),source.size()*3,0.0f);
-  assert(result.frames_used==source.size());
+  assert(produced == source.size()*3*sizeof(int16_t));
   observed.insert(observed.end(),actual.begin(),actual.begin()+produced/2);
-  expected.insert(expected.end(),golden.begin(),golden.begin()+result.frames_generated);
  }
- fprintf(stderr,"contexts=%u actual_samples=%zu reference_samples=%zu\n",contexts,observed.size(),expected.size());
- assert(observed==expected&&"Variable PCM packet boundaries must preserve one continuous DSP history");
+ for(size_t i=0;i<observed.size();++i)
+  assert(observed[i]==expected[i<2400 ? i : 2400+i%2400] && "Every sample must follow the uninterrupted waveform");
  assert(contexts==1&&"Packet duration must not duplicate the resampler for one PCM geometry");
  assert(allocations==contexts&&"No context allocation is permitted while consuming packets");
 }
@@ -194,6 +205,33 @@ void *operator new(std::size_t size,const std::nothrow_t&) noexcept {
  ++allocations;try{return ::operator new(size);}catch(...){return nullptr;}
 }
 int main(){
+ // The microphone and RTP clocks span the same duration, including after
+ // a ptime change. Exercise both directions with identical captured audio.
+ const unsigned rates[]={8000,12000,16000,24000,32000,44100,48000};
+ for(unsigned from:rates) for(unsigned to:rates) for(uint8_t channels:{1,2}) {
+  if(from==to) continue;
+  const uint8_t max_ms=from==44100||to==44100 ? 30 : 32;
+  AudioFormat src{from,PcmFormat::S16LE,channels,max_ms,AudioCodec::PCM};
+  AudioFormat dst{to,PcmFormat::S16LE,channels,max_ms,AudioCodec::PCM};
+  AudioFormatList declared;declared.count=1;declared.formats[0]=src;
+  PcmReceiveConverter rx,tx;
+  assert(rx.prepare(declared,dst));
+  declared.formats[0]=dst;
+  assert(tx.prepare_transmit(src,declared));
+  const auto prepared=allocations;
+  std::vector<uint8_t> in(src.nominal_frame_bytes()),a(dst.nominal_frame_bytes()),b(a.size());
+  for(unsigned i=0;i<in.size();++i) in[i]=uint8_t(i*13+1);
+  for(unsigned ms=1;ms<=max_ms;++ms){
+   src.frame_ms=dst.frame_ms=ms;
+   if(!src.is_valid()||!dst.is_valid()) continue;
+   assert(rx.convert(src,in.data(),src.nominal_frame_bytes(),a.data(),a.size())==dst.nominal_frame_bytes());
+   assert(tx.convert_to(src,dst,in.data(),src.nominal_frame_bytes(),b.data(),b.size())==dst.nominal_frame_bytes());
+   assert(std::equal(a.begin(),a.begin()+dst.nominal_frame_bytes(),b.begin()));
+  }
+  assert(allocations==prepared);
+ }
+ // With a drifting 1/3 step, packet 1035 consumes only 159 of 160 input
+ // samples. Check well beyond the first three missed 10 ms packets.
  for(unsigned native_rate : {16000U,48000U}){
   const unsigned target_rate=native_rate==16000?48000:16000;
   AudioFormat native{native_rate,PcmFormat::S16LE,1,20,AudioCodec::PCM};
@@ -203,16 +241,17 @@ int main(){
   const auto prepared=allocations;
   AudioFormat capture=native;capture.frame_ms=alternative.frame_ms;
   std::vector<int16_t>source(capture.nominal_frame_samples()),output(alternative.nominal_frame_samples()),observed;
-  for(unsigned packet=0;packet<100;++packet){
+  const unsigned packets=4000;
+  for(unsigned packet=0;packet<packets;++packet){
    for(unsigned i=0;i<source.size();++i)
     source[i]=int16_t(8000*std::sin(2*3.141592653589793*660*(packet*source.size()+i)/native_rate));
    const auto bytes=converter.convert_to(capture,alternative,reinterpret_cast<const uint8_t*>(source.data()),source.size()*2,
                                         reinterpret_cast<uint8_t*>(output.data()),output.size()*2);
-   assert(bytes>0&&bytes<=output.size()*2&&bytes%2==0);
+   assert(bytes==output.size()*2);
    observed.insert(observed.end(),output.begin(),output.begin()+bytes/2);
   }
   assert(allocations==prepared);
-  assert(observed.size()>=target_rate-128&&observed.size()<=target_rate);
+  assert(observed.size()==packets*output.size());
   std::complex<double>tone{};double power=0;const unsigned skip=target_rate/100;
   for(size_t i=skip;i<observed.size();++i){
    const double phase=2*3.141592653589793*660*i/target_rate;
