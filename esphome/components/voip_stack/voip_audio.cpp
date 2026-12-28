@@ -299,11 +299,12 @@ void VoipStack::tx_task_() {
 #endif
 
     const int64_t frame_interval_us = static_cast<int64_t>(tx_format.frame_ms) * 1000;
-    // Preserve capture-clock debt after a late wakeup. The bounded microphone
+    // Anchor at capture, before encoding. Charging the encoder again on the
+    // first interval delays every subsequent packet. The bounded microphone
     // queue limits catch-up while preventing scheduler stalls from becoming
     // permanent PCM loss.
     next_send_at_us = next_send_at_us == 0
-                          ? esp_timer_get_time() + frame_interval_us
+                          ? now_us + frame_interval_us
                           : next_send_at_us + frame_interval_us;
 
     this->media_tx_queue_depth_.store(

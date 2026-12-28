@@ -98,3 +98,67 @@ int main(int argc,char**argv){
 def test_consumed_frame_uses_its_retained_clock_without_sending_during_proposal(consumed_clock, mode):
     result = subprocess.run([str(consumed_clock), mode], capture_output=True, text=True, timeout=5)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_first_encoder_cost_is_not_added_to_the_capture_clock(tmp_path):
+    """Run the real TX loop with a periodic microphone and a nonzero encoder cost."""
+    producer = (SOURCE / "voip_audio.cpp").read_text()
+    cpp = tmp_path / "clock.cpp"
+    cpp.write_text(r'''
+#include <algorithm>
+#include <atomic>
+#include <cassert>
+#include <cstdint>
+#include <vector>
+#include "esphome/components/voip_stack/sip_types.h"
+using namespace esphome::voip_stack;
+#define ESP_LOGD(...)
+constexpr int pdTRUE=1, configTICK_RATE_HZ=1000;
+using TickType_t=uint32_t;
+constexpr TickType_t portMAX_DELAY=UINT32_MAX;
+int64_t now=0, ready=0;
+int64_t esp_timer_get_time(){return now;}
+void ulTaskNotifyTake(int,TickType_t ticks) {
+  now=ticks==portMAX_DELAY ? ready : std::min(now+int64_t(ticks)*1000,ready>now ? ready : INT64_MAX);
+}
+struct Finished {};
+struct Mic {
+  size_t available()const{return now>=ready ? 4096 : 0;}
+  int audio_tx_frame_context(const AudioFormat&){return 0;}
+};
+struct VoipStack {
+  Mic mic,*mic_buffer_=&mic,*transport_=&mic;
+  uint8_t sample[4096],*tx_audio_chunk_=sample;
+  std::atomic<uint32_t>media_tx_queue_depth_{0};
+  AudioFormat format;
+  int64_t processing;
+  std::vector<int64_t> output;
+  bool is_tx_stream_ready_(){return true;}
+  AudioFormat get_current_tx_audio_format_(){return format;}
+  size_t tx_audio_chunk_bytes_(){return format.nominal_frame_bytes();}
+  bool read_tx_chunk_(uint8_t*){assert(now>=ready);ready+=format.frame_ms*1000;return true;}
+  void send_chunk_(uint8_t*,size_t,int){
+    now+=processing;
+    output.push_back(now);
+    if(output.size()==12)throw Finished{};
+  }
+  void tx_task_();
+};
+''' + block(producer, "static TickType_t ticks_until_deadline_us(") + "\n"
+        + block(producer, "void VoipStack::tx_task_()") + r'''
+int main(){
+  for (int period : {10,20}) for (int work : {0,3,7}) {
+    now=ready=500000;
+    VoipStack phone;
+    phone.format.frame_ms=period;
+    phone.processing=work*1000;
+    try{phone.tx_task_();}catch(Finished&){}
+    assert(phone.output.size()==12);
+    for(size_t n=1;n<phone.output.size();++n)
+      assert(phone.output[n]-phone.output[n-1]==period*1000);
+  }
+}
+''')
+    binary = tmp_path / "clock"
+    subprocess.run(["g++", "-std=c++20", "-I", str(ROOT), str(cpp), "-o", str(binary)], check=True)
+    subprocess.run([binary], check=True, timeout=5)

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Schedule microphone packets from the first captured frame. The time
+  spent encoding the first packet no longer delays the second one.
 - Keep the audio clock continuous when the microphone and the negotiated
   PCM stream use different sample rates. Converting 16 kHz to 48 kHz could
   discard a whole packet about every ten seconds. Receive and transmit now
