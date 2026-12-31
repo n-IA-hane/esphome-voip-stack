@@ -59,7 +59,7 @@ int main(int argc, char **argv) {
   view.browse_call("row-005", first_scope, 0);
   assert(phone.dialed.empty() && view.quick_choices_open());
   view.browse_call("row-005", view.browse_scope(), 0);
-  assert(!view.browsing() && phone.dialed == "sip:Daniele%20Casa@127.0.0.1" && phone.used == "ha");
+  assert(!view.browsing() && phone.dialed == "sip:Robin%20Home@127.0.0.1" && phone.used == "ha");
   phone.dialed.clear();
   assert(phone.book.select("row-005", "ha"));
   const auto before = phone.commits;
@@ -121,7 +121,7 @@ int main(int argc, char **argv) {
     view.tick();
     assert(view.choice_count(1) == 4 && view.choice_count(0) == 0);
     assert(view.preferred_choice(1) == 3 && view.preferred_choice(0) == SIZE_MAX);
-    assert(view.choice(1, 0).user == "Daniele Casa" && view.choice(1, 0).label == "418");
+    assert(view.choice(1, 0).user == "Robin Home" && view.choice(1, 0).label == "108");
     assert(view.choice(1, 1).user == "Desk" && view.choice(1, 1).label.empty());
     assert(view.choice(1, 3).label == "cell" && !view.choice(1, 3).account);
     phone.dialed.clear();
@@ -129,7 +129,7 @@ int main(int argc, char **argv) {
     view.browse_call("row-011", scope, option);
     assert(phone.dialed.empty());
     view.browse_call("row-011", view.browse_scope(), option);
-    assert(phone.dialed == (option == 0 ? "sip:Daniele%20Casa@127.0.0.1" : "sip:%2B39123@127.0.0.1"));
+    assert(phone.dialed == (option == 0 ? "sip:Robin%20Home@127.0.0.1" : "sip:%2B39123@127.0.0.1"));
     assert(view.preferred_choice(1) == SIZE_MAX);
     assert(view.choice_count(1) == 0 && !view.browsing() && phone.used == "ha:2");
   }

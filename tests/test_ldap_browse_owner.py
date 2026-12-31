@@ -166,7 +166,7 @@ def answer_page(stream, uid, start, pages):
             single, _ = decode(rows[0], asn1Spec=LDAPMessage())
             line = single["protocolOp"]["searchResEntry"]["attributes"]
             line[5]["type"] = "voipsipaccount"
-            line[5]["vals"][0] = "Studio%20Desk 418"
+            line[5]["vals"][0] = "Studio%20Desk 108"
             line[6]["type"] = "voipnumberlabel"
             line[6]["vals"][0] = "cell +39999"
             rows[0] = encode(single)
@@ -178,12 +178,12 @@ def answer_page(stream, uid, start, pages):
         attrs[5]["vals"][0] = "home 102"
         attrs[5]["vals"][1] = "cell +39123"
         attrs[6]["type"] = "voipsipaccount"
-        attrs[6]["vals"][0] = "Daniele%20Casa 418"
+        attrs[6]["vals"][0] = "Robin%20Home 108"
         attrs[6]["vals"][1] = "Desk"
         if uid == "sam" or page:
             attrs[7]["type"] = "voippreferrednumber"
             # An extension that is not a visible labeled number has no priority.
-            attrs[7]["vals"][0] = "+39123" if uid == "sam" else "418"
+            attrs[7]["vals"][0] = "+39123" if uid == "sam" else "108"
         rows[1] = encode(record)
         invalid, _ = decode(rows[2], asn1Spec=LDAPMessage())
         fields = invalid["protocolOp"]["searchResEntry"]["attributes"]
@@ -249,7 +249,7 @@ def answer_quick(stream, uid, positions, *, legacy=False):
                 attrs[8]["vals"][0] = "+39456"
         if row == 5:
             attrs[6]["type"] = "voipsipaccount"
-            attrs[6]["vals"][0] = "Daniele%20Casa 418"
+            attrs[6]["vals"][0] = "Robin%20Home 108"
             attrs[6]["vals"][1] = "Desk"
             attrs[7]["type"] = "voipnumberlabel"
             attrs[7]["vals"][0] = "work +39005"
