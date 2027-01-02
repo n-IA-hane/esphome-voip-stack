@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2027.1.0
 
 - Schedule microphone packets from the first captured frame. The time
   spent encoding the first packet no longer delays the second one.
@@ -8,6 +8,24 @@
   PCM stream use different sample rates. Converting 16 kHz to 48 kHz could
   discard a whole packet about every ten seconds. Receive and transmit now
   keep the filter history and produce the exact packet length from the start.
+- Give the front door and the office [different ringtones](README.md#distinctive-ringtones)
+  from audio files stored in the firmware.
+- Hear the sound sent by the other side before it answers, or the ringing and
+  [busy tones of your country](README.md#what-you-hear-when-calling) on the ESP speaker.
+- Browse a large phonebook one page at a time. The list follows the selected
+  line and keeps your favorites in the order chosen in Home Assistant.
+- Choose which number to call when a contact has more than one. Media players
+  in the phonebook are marked as such.
+
+## 2026.12.2
+
+- Register [multiple SIP accounts on the same handset](README.md#two-accounts-on-one-phone).
+  Choose the default outgoing line and check the registration of each account.
+  The default is two accounts, with room for up to four when configured.
+- Preserve the sender wakeup until both video RTP workers have stopped.
+- Update the caller picture after a transfer and keep it available while the
+  same person is on the call.
+
 - Set `caller_images: true` on a display phone to receive a caller's
   picture link with the incoming SIP call, even without LDAP. The display
   can use it while the same peer is on the line. See
